@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""Zero-config, read-only repository inventory and dependency context scanner.
+"""Zero-dependency repository context & OSS guardrail toolchain probe (<0.3s, stdlib-only).
 
-Replaces heavy manifest-dependent scanners with an instant (<0.5s) stdlib scan:
-- Prunes dependency/build directories (.git, node_modules, target, venv, dist, etc.)
-- Blocks symlinks & Windows reparse points to prevent infinite loops or root escapes
-- Excludes secret files (.env*, *.pem, *.key, credentials*) from content reads
-- Classifies files into: rule, doc, migration, test, config, lock, source, asset
-- Detects stack/entrypoints and extracts fast Python AST / JS-TS / Rust / Go imports
+Gives AI agents a low-token read-only snapshot without dumping source code or parsing ASTs:
+1. Detects tech stacks, governance/SSOT docs (`AGENTS.md`, `docs/vision.md`, `docs/progress.md`),
+   and `engineering-manifest.json` binding (so Codex/GPT gates stay intact).
+2. Safely skips `.env*`/keys and symlink/junction reparse points (no Windows infinite loops).
+3. Probes which best-in-class OSS guardrail CLIs are available locally (`lefthook`/`prek`,
+   `gitleaks`, `biome`, `ruff`, `complexipy`, `cargo`, `jscpd`, `sg`/ast-grep, `knip`,
+   `lizard`, `scc`, `tbls`, `atlas`) and detects existing repo guardrail config files.
 """
 from __future__ import annotations
 
 import argparse
-import ast
 import json
 import os
-import re
+import shutil
 import stat
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -23,238 +23,175 @@ from typing import Any
 PRUNE_DIRS = {
     ".git", ".hg", ".svn", "node_modules", ".next", ".nuxt", "dist", "build",
     "out", "target", ".venv", "venv", "env", "__pycache__", ".pytest_cache",
-    ".mypy_cache", ".ruff_cache", ".turbo", ".cache", "coverage", ".idea", ".vscode",
+    ".turbo", ".cache", "coverage", "vendor", "third_party",
 }
-SECRET_PATTERNS = (
-    re.compile(r"^\.env($|\.(?!example$|sample$|template$).+)", re.I),
-    re.compile(r".*\.(pem|key|p12|pfx|keystore|jks)$", re.I),
-    re.compile(r"^(id_rsa|id_ed25519|credentials\.json|secrets?\.(ya?ml|json))$", re.I),
+SECRET_NAMES = {".env", ".env.local", ".env.production", ".env.development", ".env.staging"}
+SECRET_EXTS = {".pem", ".key", ".p12", ".pfx", ".keystore", ".jks"}
+RULE_NAMES = {"agents.md", "claude.md", "gemini.md", "vision.md", "engineering-manifest.json"}
+CONFIG_NAMES = {
+    "package.json", "pyproject.toml", "requirements.txt", "cargo.toml", "go.mod",
+    "docker-compose.yml", "docker-compose.yaml", "dockerfile", "makefile",
+    "lefthook.yml", ".pre-commit-config.yaml", "biome.json", "biome.jsonc",
+    "ruff.toml", "clippy.toml", ".jscpd.json", "sgconfig.yml", "knip.json", "atlas.hcl",
+}
+OSS_TOOLS = (
+    ("lefthook", ("lefthook",), "Git hook runner (staged-files incremental)"),
+    ("prek", ("prek",), "Rust pre-commit hook runner"),
+    ("gitleaks", ("gitleaks",), "Staged secret/key diff scanner"),
+    ("biome", ("biome",), "TS/JS cognitive complexity & max-lines linter"),
+    ("ruff", ("ruff",), "Python complexity & dead-code linter"),
+    ("complexipy", ("complexipy",), "Python Rust-based cognitive complexity"),
+    ("clippy", ("cargo-clippy", "cargo"), "Rust cognitive complexity & dead_code"),
+    ("jscpd", ("jscpd",), "150+ lang token clone & inner-block detector"),
+    ("ast-grep", ("sg", "ast-grep"), "Cross-language AST guardrail rules"),
+    ("knip", ("knip",), "TS/JS dead exports & orphan module cleaner"),
+    ("lizard", ("lizard",), "Multi-language zero-config complexity fallback"),
+    ("scc", ("scc", "tokei"), "Fast LOC & complexity counter"),
+    ("tbls/atlas", ("tbls", "atlas"), "Read-only DB schema docs & diffing"),
 )
-RULE_FILES = {
-    "agents.md", "gemini.md", "claude.md", ".cursorrules", "engineering-manifest.json",
-}
-LOCK_FILES = {
-    "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock",
-    "poetry.lock", "uv.lock", "Pipfile.lock", "Cargo.lock", "go.sum", "composer.lock",
-}
-CONFIG_FILES = {
-    "package.json", "tsconfig.json", "pyproject.toml", "requirements.txt",
-    "Cargo.toml", "go.mod", "docker-compose.yml", "docker-compose.yaml",
-    "Dockerfile", "prisma/schema.prisma", "drizzle.config.ts", "vite.config.ts",
-    "next.config.js", "next.config.mjs", "next.config.ts", ".env.example",
-}
-SOURCE_EXTS = {
-    ".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".rs", ".go", ".java", ".vue", ".svelte",
-}
-JS_IMPORT_RE = re.compile(r"""(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]|require\(\s*['"]([^'"]+)['"]\s*\)""")
-RUST_USE_RE = re.compile(r"^\s*(?:pub\s+)?(?:use|mod)\s+([a-zA-Z0-9_:]+)", re.M)
-GO_IMPORT_RE = re.compile(r'"([^"]+)"')
+REPO_GUARDRAIL_FILES = (
+    "lefthook.yml", ".pre-commit-config.yaml", "biome.json", "biome.jsonc",
+    "ruff.toml", "clippy.toml", ".jscpd.json", "sgconfig.yml", "knip.json",
+    "eslint.config.js", "eslint.config.mjs", ".eslintrc.json", "atlas.hcl",
+)
 
 
-def is_reparse_or_link(entry_path: Path) -> bool:
+def is_reparse_or_link(p: Path) -> bool:
     try:
-        st = os.lstat(entry_path)
+        st = os.lstat(p)
     except OSError:
         return True
     if stat.S_ISLNK(st.st_mode):
         return True
-    file_attrs = getattr(st, "st_file_attributes", 0)
-    reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400)
-    return bool(file_attrs & reparse_flag)
+    attrs = getattr(st, "st_file_attributes", 0)
+    return bool(attrs & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400))
 
 
 def is_secret_file(name: str) -> bool:
-    return any(p.match(name) for p in SECRET_PATTERNS)
+    low = name.lower()
+    if low in SECRET_NAMES or (low.startswith(".env.") and not low.endswith((".example", ".sample", ".template"))):
+        return True
+    return Path(low).suffix in SECRET_EXTS or low.startswith(("id_rsa", "id_ed25519"))
 
 
-def classify_file(rel_posix: str, name: str, ext: str) -> str:
-    lower_name = name.lower()
-    lower_rel = rel_posix.lower()
-    if lower_name in RULE_FILES or lower_rel.startswith((".cursor/rules/", ".agents/", ".github/instructions/")):
+def classify_file(rel: str, fname: str, ext: str) -> str:
+    low, rlow = fname.lower(), rel.lower()
+    if low in RULE_NAMES or rlow.startswith(".cursor/rules/"):
         return "rule"
-    if name in LOCK_FILES or lower_name in {x.lower() for x in LOCK_FILES}:
-        return "lock"
-    if "migration" in lower_rel or lower_rel.endswith((".sql", "schema.prisma")):
+    if "migration" in rlow or low in {"schema.prisma", "schema.sql"} or ext == ".sql":
         return "migration"
-    if (
-        lower_rel.startswith(("tests/", "test/", "__tests__/"))
-        or ".test." in lower_name
-        or ".spec." in lower_name
-        or lower_name.startswith("test_")
-        or lower_name.endswith("_test.go")
-    ):
-        return "test"
-    if ext in {".md", ".mdx", ".txt", ".rst"} or lower_rel.startswith("docs/"):
+    if ext in {".md", ".mdx"} or rlow.startswith("docs/"):
         return "doc"
-    if rel_posix in CONFIG_FILES or lower_name in {x.lower() for x in CONFIG_FILES} or ext in {".json", ".toml", ".yaml", ".yml"}:
+    if low in CONFIG_NAMES:
         return "config"
-    if ext in SOURCE_EXTS:
-        return "source"
-    return "asset"
+    return "code" if ext in {".py", ".ts", ".tsx", ".js", ".jsx", ".rs", ".go", ".java", ".vue", ".svelte"} else "other"
 
 
-def extract_imports(path: Path, ext: str) -> list[str]:
-    try:
-        text = path.read_text(encoding="utf-8", errors="ignore")[:32768]
-    except OSError:
-        return []
-    found: list[str] = []
-    if ext == ".py":
-        try:
-            tree = ast.parse(text)
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Import):
-                    found.extend(alias.name for alias in node.names)
-                elif isinstance(node, ast.ImportFrom) and node.module:
-                    prefix = "." * node.level
-                    found.append(f"{prefix}{node.module}")
-        except SyntaxError:
-            pass
-    elif ext in {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte"}:
-        for m in JS_IMPORT_RE.finditer(text):
-            target = m.group(1) or m.group(2)
-            if target:
-                found.append(target)
-    elif ext == ".rs":
-        found.extend(m.group(1) for m in RUST_USE_RE.finditer(text))
-    elif ext == ".go":
-        found.extend(m.group(1) for m in GO_IMPORT_RE.finditer(text[:4096]))
-    dedup: list[str] = []
-    seen = set()
-    for item in found:
-        if item not in seen:
-            seen.add(item)
-            dedup.append(item)
-    return dedup[:12]
+def probe_oss_tools(root: Path) -> dict[str, Any]:
+    installed, missing = [], []
+    for label, bins, purpose in OSS_TOOLS:
+        hit = next((b for b in bins if shutil.which(b)), None)
+        (installed if hit else missing).append({"tool": label, "bin": hit, "purpose": purpose})
+    repo_configs = [f for f in REPO_GUARDRAIL_FILES if (root / f).is_file()]
+    return {"installed_on_path": installed, "missing_on_path": missing, "repo_guardrail_configs": repo_configs}
 
 
-def scan_repository(root: Path, max_files: int = 5000, max_import_files: int = 120) -> dict[str, Any]:
+def _iter_repo_files(root: Path):
+    for cur_dir, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
+        cur_p = Path(cur_dir)
+        dirnames[:] = [d for d in sorted(dirnames) if d not in PRUNE_DIRS and not is_reparse_or_link(cur_p / d)]
+        for fname in sorted(filenames):
+            fp = cur_p / fname
+            if not is_reparse_or_link(fp):
+                yield fp, fname, fp.relative_to(root).as_posix()
+
+
+def scan_repository(root: Path, max_files: int = 5000) -> dict[str, Any]:
     root = root.resolve()
     role_counts: Counter[str] = Counter()
     ext_counts: Counter[str] = Counter()
     by_role: dict[str, list[str]] = defaultdict(list)
-    skipped_secrets: list[str] = []
-    imports_map: dict[str, list[str]] = {}
-    has_engineering_manifest = False
-    has_ew_marker_in_agents = False
+    skipped_secrets, has_ew_manifest, has_ew_marker = [], False, False
+    total, truncated = 0, False
 
-    total_files = 0
-    truncated = False
-
-    for cur_dir, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
-        cur_path = Path(cur_dir)
-        kept_dirs = []
-        for d in sorted(dirnames):
-            if d in PRUNE_DIRS:
-                continue
-            dp = cur_path / d
-            if is_reparse_or_link(dp):
-                continue
-            kept_dirs.append(d)
-        dirnames[:] = kept_dirs
-
-        for fname in sorted(filenames):
-            if total_files >= max_files:
-                truncated = True
-                break
-            fpath = cur_path / fname
-            if is_reparse_or_link(fpath):
-                continue
-            rel = fpath.relative_to(root).as_posix()
-            if fname == "engineering-manifest.json":
-                has_engineering_manifest = True
-            if is_secret_file(fname):
-                skipped_secrets.append(rel)
-                continue
-
-            total_files += 1
-            ext = fpath.suffix.lower()
-            role = classify_file(rel, fname, ext)
-            role_counts[role] += 1
-            if ext:
-                ext_counts[ext] += 1
-            if len(by_role[role]) < 40:
-                by_role[role].append(rel)
-
-            if fname.lower() == "agents.md":
-                try:
-                    head = fpath.read_text(encoding="utf-8", errors="ignore")[:8192]
-                    if "<!-- engineering-workflow:start -->" in head:
-                        has_ew_marker_in_agents = True
-                except OSError:
-                    pass
-
-            if role == "source" and len(imports_map) < max_import_files:
-                imps = extract_imports(fpath, ext)
-                if imps:
-                    imports_map[rel] = imps
-        if truncated:
+    for fp, fname, rel in _iter_repo_files(root):
+        if total >= max_files:
+            truncated = True
             break
+        if fname == "engineering-manifest.json":
+            has_ew_manifest = True
+        if is_secret_file(fname):
+            skipped_secrets.append(rel)
+            continue
+        total += 1
+        ext = fp.suffix.lower()
+        role = classify_file(rel, fname, ext)
+        role_counts[role] += 1
+        if ext:
+            ext_counts[ext] += 1
+        if len(by_role[role]) < 30:
+            by_role[role].append(rel)
+        if fname.lower() == "agents.md":
+            try:
+                if "<!-- engineering-workflow:start -->" in fp.read_text(encoding="utf-8", errors="ignore")[:8192]:
+                    has_ew_marker = True
+            except OSError:
+                pass
 
-    stacks: list[str] = []
-    if (root / "package.json").is_file() or ext_counts[".ts"] or ext_counts[".tsx"] or ext_counts[".js"]:
-        stacks.append("Node/JS/TS")
-    if (root / "pyproject.toml").is_file() or (root / "requirements.txt").is_file() or ext_counts[".py"]:
-        stacks.append("Python")
-    if (root / "Cargo.toml").is_file() or ext_counts[".rs"]:
-        stacks.append("Rust")
-    if (root / "go.mod").is_file() or ext_counts[".go"]:
-        stacks.append("Go")
-
+    stacks = [
+        name for name, matched in (
+            ("Node/JS/TS", (root / "package.json").is_file() or bool(ext_counts[".ts"] + ext_counts[".tsx"] + ext_counts[".js"])),
+            ("Python", (root / "pyproject.toml").is_file() or (root / "requirements.txt").is_file() or bool(ext_counts[".py"])),
+            ("Rust", (root / "Cargo.toml").is_file() or bool(ext_counts[".rs"])),
+            ("Go", (root / "go.mod").is_file() or bool(ext_counts[".go"])),
+        ) if matched
+    ]
     return {
         "root": str(root),
-        "total_scanned_files": total_files,
+        "total_scanned_files": total,
         "truncated": truncated,
         "detected_stacks": stacks,
-        "engineering_workflow_bound": has_engineering_manifest or has_ew_marker_in_agents,
+        "engineering_workflow_bound": has_ew_manifest or has_ew_marker,
         "role_counts": dict(role_counts),
-        "top_extensions": dict(ext_counts.most_common(10)),
+        "top_extensions": dict(ext_counts.most_common(8)),
         "key_files": {k: by_role[k] for k in ("rule", "doc", "migration", "config") if by_role.get(k)},
         "excluded_secret_files_count": len(skipped_secrets),
-        "sample_imports": imports_map,
+        "oss_guardrails": probe_oss_tools(root),
     }
 
 
-def format_markdown(report: dict[str, Any]) -> str:
+def format_markdown(rep: dict[str, Any]) -> str:
+    og = rep["oss_guardrails"]
+    installed_str = ", ".join(f"`{x['tool']}`" for x in og["installed_on_path"]) or "None"
+    missing_str = ", ".join(f"`{x['tool']}`" for x in og["missing_on_path"]) or "None"
+    cfg_str = ", ".join(f"`{c}`" for c in og["repo_guardrail_configs"]) or "None"
     lines = [
-        f"# Repository Context Snapshot: `{Path(report['root']).name}`",
+        f"# Repository Context & OSS Guardrail Probe: `{Path(rep['root']).name}`",
         "",
-        f"- **Scanned Files**: `{report['total_scanned_files']}`{' (truncated at limit)' if report['truncated'] else ''}",
-        f"- **Detected Stacks**: {', '.join(report['detected_stacks']) or 'None detected'}",
-        f"- **`engineering-manifest.json` Bound**: `{'YES (Activate 7-Rule Compatibility Bridge!)' if report['engineering_workflow_bound'] else 'No'}`",
-        f"- **Excluded Secret Files**: `{report['excluded_secret_files_count']}` (never read)",
-        f"- **Role Breakdown**: " + ", ".join(f"`{k}`={v}" for k, v in sorted(report["role_counts"].items())),
+        f"- **Scanned**: `{rep['total_scanned_files']}`{' (truncated)' if rep['truncated'] else ''} | **Stacks**: {', '.join(rep['detected_stacks']) or 'None'} | **Excluded Secrets**: `{rep['excluded_secret_files_count']}`",
+        f"- **`engineering-manifest.json` Bound**: `{'YES (Activate 7-Rule Bridge!)' if rep['engineering_workflow_bound'] else 'No'}`",
+        f"- **Repo Guardrail Configs**: {cfg_str}",
+        f"- **OSS Tools Ready on PATH**: {installed_str}",
+        f"- **OSS Tools Missing on PATH**: {missing_str}",
         "",
     ]
-    for role_key, title in (("rule", "Governance & Rule Files"), ("doc", "Documentation & SSOT Files"), ("migration", "Schema & Migration Files"), ("config", "Key Configs")):
-        items = report["key_files"].get(role_key, [])
+    for key, title in (("rule", "Governance & Rule Files"), ("doc", "Docs & SSOT"), ("migration", "Migrations & Schema"), ("config", "Key Configs")):
+        items = rep["key_files"].get(key, [])
         if items:
             lines.append(f"## {title}")
-            for item in items[:20]:
-                lines.append(f"- `{item}`")
+            lines.extend(f"- `{p}`" for p in items[:15])
             lines.append("")
-    if report["sample_imports"]:
-        lines.append("## Sample Source Dependency Map (Top Files)")
-        for src, imps in list(report["sample_imports"].items())[:25]:
-            lines.append(f"- `{src}` → {', '.join(f'`{i}`' for i in imps[:6])}")
-    return "\n".join(lines)
+    return "\n".join(lines).rstrip()
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Fast zero-config read-only repository context scanner.")
-    parser.add_argument("--root", default=".", help="Repository root directory")
-    parser.add_argument("--format", choices=("md", "json"), default="md", help="Output format")
-    parser.add_argument("--max-files", type=int, default=5000, help="Max files to scan")
+    parser = argparse.ArgumentParser(description="Low-token repo context & OSS guardrail toolchain probe.")
+    parser.add_argument("--root", default=".", help="Repository root")
+    parser.add_argument("--max-files", type=int, default=5000)
+    parser.add_argument("--format", choices=("md", "json"), default="md")
     args = parser.parse_args()
-
-    root = Path(args.root)
-    if not root.is_dir():
-        raise SystemExit(f"ERROR: Root directory not found: {root}")
-    report = scan_repository(root, max_files=args.max_files)
-    if args.format == "json":
-        print(json.dumps(report, ensure_ascii=False, indent=2))
-    else:
-        print(format_markdown(report))
+    rep = scan_repository(Path(args.root), max_files=args.max_files)
+    print(json.dumps(rep, ensure_ascii=False, indent=2) if args.format == "json" else format_markdown(rep))
     return 0
 
 

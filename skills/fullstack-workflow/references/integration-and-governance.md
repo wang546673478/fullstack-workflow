@@ -145,3 +145,39 @@ Whenever `scan_repo_context.py` or root inspection detects `engineering-manifest
 6. **Preserve `baseline.status` & `skill_review` Fields**: When closing or updating a bound task, keep existing required manifest/doc metadata valid rather than stripping unfamiliar fields.
 7. **Pre-Handoff Gate Command**: Before handing a bound repo back to Codex/GPT, run:
    `python scripts/check_project.py --root . --manifest engineering-manifest.json --mode commit --task <ACTIVE-TASK-ID> --run-checks`
+
+---
+
+## 9. North-Star `docs/vision.md` & Anti-Gaming Executable Guardrails (防 AI 盯护栏偷懒与上下文膨胀)
+
+### A. Two-Layer Memory Governance (`vision.md` + Rule-of-≥2 `AGENTS.md` Pruning)
+- **`docs/vision.md` (Immutable North Star, ≤40 lines)**: Never write vague fluff (*"write clean code"*). State 5–10 **non-negotiable product invariants and hard redlines** (e.g., *"Never silently drop user edits"*, *"New features opt-in by default"*, *"Default theme s11 must stay visually frozen when editing game themes"*). When AI hits a fork, it self-filters against `vision.md` instead of pinging the human on every decision.
+- **Rule-of-≥2 Backtrack Pruning**: Never dump every one-off bug into `AGENTS.md` (bloated rules double token cost and dilute attention). Only add a rule after reviewing session history proves the **same mistake occurred ≥ 2 times**, and compress/remove superseded rules so total `AGENTS.md` length stays flat.
+
+### B. Domain Cohesion, Function Hygiene & 4 Anti-Gaming Loopholes
+Real multi-phase AI refactors prove that **executable guardrails hold 100% even under fast/cheap models, while prose rules fail**—*but* blunt line-count caps alone cause AI to slice files mechanically (`part1`/`part2`) or duplicate helpers. Enforce **cohesion + reuse + anti-gaming** together:
+- **5 Core Code Hygiene & Complexity Invariants (OSS-First, Zero Wheel-Reinvention)**:
+  1. **Function Readability First (The Real Killer: Length + Nesting + Cognitive Complexity)**: Humans don't break on a clean 700-line file—they break on a 300-line, 6-level-nested monster function. Enforce true AST/compiler thresholds via [oss-guardrail-configs.md](oss-guardrail-configs.md) (`Biome` for TS/JS, `Ruff` + `complexipy` for Python, `Clippy` for Rust, `golangci-lint` for Go, `lizard` multi-lang fallback):
+     - **Function Length**: Target `≤50–80` lines (`WARN > 80` / `FAIL > 150`).
+     - **Control-Flow Nesting Depth**: Target `≤3` levels (`WARN >= 4` / `FAIL >= 5`; `else if`/`elif` and struct/object/JSX braces do not add depth).
+     - **Cognitive Complexity (Sonar-style, nesting-penalized)**: Target `≤15` (`WARN > 15` / `FAIL > 25`).
+     - **4-Step Flattening Playbook (How to Fix, Never Mechanical Splitting)**:
+       1. **Guard Clauses / Early Return**: Invert outer checks (`if (!ok) return err;`) to shave 1–2 nesting levels immediately.
+       2. **Extract Inner Loop/Branch Body**: Pull cohesive inner `for`/`match` bodies into named domain helpers (check `jscpd` clone report first to reuse existing helpers).
+       3. **Lookup Table / Strategy Map**: Replace long `if-else if` or nested `switch` trees with a declarative map/dispatch table.
+       4. **Clean as You Code for Legacy Repos**: Mount linters inside `lefthook.yml` with `{staged_files}` so **only newly added or touched files** are gated while legacy debt burns down safely.
+  2. **Domain-First File Splitting (Two-Tier Signal, Not Blind Slicing)**: Split modules along real business domain boundaries—**never** mechanically into `*_part1` / `*_part2` / `*_extra` (blocked by `pre_commit_gate.py`). Use **`WARN > 500` / `FAIL > 800` lines** for business files while **exempting pure declarative files** (i18n dictionaries, SQL migrations, `.d.ts` types, generated code, pure CSS token sheets).
+  3. **Zero Dead / Bloat Code Inside Functions**: Run `knip` (TS/JS), `cargo clippy -D dead_code` (Rust), or `ruff` (`F401`/`F841`) to strip unreachable branches, unused exports, commented-out leftovers, and orphan files.
+  4. **Single Canonical Variable / State (`变量能用一个绝不用多个`)**: Never maintain redundant parallel flags or duplicate temp copies of the same state/value—keep one authoritative variable and derive secondary views cleanly.
+  5. **Search-Before-Write & Reuse-First (`能引用就绝不重写`)**: Before writing any helper, validator, formatter, query, or UI primitive, search existing shared/domain modules and **call or cleanly parameterize the existing function** instead of writing a duplicate twin. Run `jscpd` v5+ (token-normalized sliding window across 150+ languages) to surface renamed function clones and extractable inner blocks; **only extract within the same domain or pure utilities—never force-merge accidental cross-domain lookalikes**.
+- **4 Guardrail-Gaming Loopholes to Close**:
+  1. **Ratchet-Freezing + Hollow Shell Loophole**: AI leaves 1,000–2,000 line monoliths frozen inside a ratchet and creates empty 4-line `modules/*/routes.rs` with `#![allow(dead_code)]` or zero-reference `Port` traits. **Fix**: Require **Phase Burn-Down Targets** + `ast-grep` rule banning `#![allow(dead_code)]` + `pre_commit_gate.py` blocking ≤4-line hollow shells + `knip`/compiler dead-code checks.
+  2. **Scope-Hole Evasion**: Checking SQL isolation *only* inside `repos/` lets live `sqlx::query` linger in root `storage/src/*.rs`. **Fix**: Write **Whole-Repo Negative-Scope `ast-grep` Rules** (*"Zero production SQL anywhere outside `repos/` and `db.rs`"*).
+  3. **Type-Alias Masking & Bidirectional Cycles**: Keeping `pub type LegacyStore = NewHub;` lets old imports compile indefinitely; `domainA ↔ domainB` cycles preserve tight coupling. **Fix**: Delete compatibility aliases in the same phase and enforce **Acyclic Domain Imports** (keep single-direction bridges when sharing DB transactions).
+  4. **Git Churn Conflict Hotspots**: Run native `git log --since="30 days ago" --no-merges --name-only --pretty=format:` frequency sorting (see [oss-guardrail-configs.md](oss-guardrail-configs.md)) to prioritize splitting files with the highest 30-day commit churn (a stable 700-line file needs zero splitting; a 450-line file edited 30 times/month must be split).
+
+### C. Ready-to-Use Cohesion, Reuse & Guardrail Audit Prompts
+- **Cohesion, Reuse & Hotspot Audit (OSS-First)**:
+  > “先跑 `scan_repo_context.py` 探测本机已装的开源门禁工具，然后直接调用对应社区工具（`Biome`/`Ruff`+`complexipy`/`Clippy`/`lizard` 查函数长度与认知复杂度、`jscpd` 查跨文件与函数内重复块、`knip`/编译器查死导出、`ast-grep` 查架构越界与 `allow(dead_code)`、`git log` 统计近 30 天高冲突热点），按业务领域给出拆分与复用收敛清单，先不改代码。”
+- **Install Hard OSS Guardrail Gate**:
+  > “按 `oss-guardrail-configs.md` 给本仓库配齐开源提交门禁（`lefthook.yml` 串联 `{staged_files}` 增量检查、`gitleaks` 防密钥泄露、`Biome`/`Ruff`+`complexipy`/`Clippy` 卡死函数复杂度、`jscpd` 查重复块、`ast-grep` 写全域负向架构规则，再挂上 `pre_commit_gate.py` 防半暂存/假跳过/冻树/`*_part1` 机械切分/空壳模块），接入提交前与 CI 强制拦截。”

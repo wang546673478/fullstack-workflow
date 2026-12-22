@@ -14,10 +14,10 @@
    - **Tier 0（≤3 文件小修小补，不碰库表/鉴权/金额/契约）**：零额外文档、零子代理，改完跑通测试即收口。
    - **Tier 1（常规模块开发）**：单份阶段实施真源文档（`docs/stages/stage-N-ssot.md`）追踪 `Baseline → Spec → Plan → Task → Evidence`，拒绝维护双倍 `*-history.md` 废话账本。
    - **Tier 2（高危改动：支付/计费/库存/RBAC/生产库表迁移/正式发版）**：强制唤醒 **写审分离独立挑刺子代理（Writer-vs-Grader）**，只喂 `Spec + git diff + 被改源码`，专抓并发竞态、旁路报错假绿灯与无需求依据的野生改动。
-3. **3 个零配置纯标准库确定性脚本（`<0.5s` 即插即用）**
-   - `fullstack-workflow/scripts/scan_repo_context.py`：秒级只读仓库盘点、敏感文件自动跳过、重解析点死循环防护与 AST 依赖提取。
-   - `database-design/scripts/inspect_db_schema.py`：**零业务行读取**的只读库表结构快照（SQLite `?mode=ro` + 前后 SHA-256 零改动校验；PG/MySQL `--url-env` 只读 `information_schema` 脱敏提取）。
-   - `git-workflow/scripts/pre_commit_gate.py`：Git 提交前卫生与冻树门禁（拦截 `.env*`/私钥/`dev-docs/` 泄露、半暂存文件漂移、`skipped` 跳过测试假通过，以及测试污染工作树）。
+3. **不造轮子：开源社区一哥优先 + 2 个极简 AI 专属防翻车脚本（合计 382 行）**
+   - **开源社区门禁装配清单（`fullstack-workflow/references/oss-guardrail-configs.md`）**：拒绝手写脆脆弱弱的多语言正则分析器，直接给项目装配经过社区实战验证的一线工具——**`lefthook` / `prek`**（增量只扫暂存文件）、**`gitleaks`**（diff 密钥扫描）、**`Biome` / `Ruff`+`complexipy` / `Clippy` / `lizard`**（真 AST/编译器级函数长度 + 嵌套 + 认知复杂度）、**`jscpd` v5**（150+ 语言 Token 级跨文件与函数内重复块查重）、**`ast-grep`**（跨语言 AST 架构红线与反作弊规则）、**`knip`**（死导出与孤儿文件清理）、**`tbls` / `Atlas` / `pg_dump --schema-only`**（零业务行完整库表结构导出）。
+   - `fullstack-workflow/scripts/scan_repo_context.py`：0.1 秒低 Token 只读仓库画像 + **本机开源门禁工具链探针**（零语法解析，自动跳过 `.env*`/私钥与符号链接死循环，探测 `AGENTS.md`/`docs/`/`engineering-manifest.json` 及已装/缺失的开源门禁 CLI）。
+   - `git-workflow/scripts/pre_commit_gate.py`：专补开源社区空白的 **AI 提交防翻车门禁**（拦截半暂存 `MM` 漂移、测试 `skipped` 假绿灯降级、跑测试篡改工作树的冻树校验、`dev-docs/` 误提交、`*_part1` 机械切分文件名、≤4 行空壳模块与存量超大文件 Ratchet 棘轮）。
 4. **`engineering-manifest.json` 无缝双端兼容桥**
    - 当检测到老项目已绑定 [`engineering-workflow`](https://github.com/wang546673478/engineering-workflow) 时，自动激活 **7 条硬兼容规则**（保护控制面与哈希标记、同步暂存 `documentation_impact` 文档、交接前运行 `check_project.py`），在 Antigravity 与 Codex 之间切换零摩擦。
 
@@ -30,7 +30,7 @@
 | **`fullstack-workflow`** | 总控路由 | 5 阶段新建流水线、Tier 0–2 风险分层、三端全乱老项目急救顺序、`engineering-manifest.json` 兼容桥 + `scan_repo_context.py` |
 | **`project-kickoff`** | Phase 0 立项 | 禁提前写代码、“要不要做”反面成本论证、四态认知标签（防把 AI 建议当用户拍板）、8 维就绪即停问、单向无环立项文档与 6 要素功能清单 |
 | **`frontend-skeleton`** | Phase 1 前端 | 运行场景与第一屏标杆锁定、框架与 UI 库分离、Design Tokens **反向使用禁令**（去 AI 塑料感）、`services/` DTO 适配层与存量补骨架 |
-| **`database-design`** | Phase 2 数据库 | 业务对象先行、3NF + 历史快照论证、金额禁 `FLOAT`、`BIGINT→string` 契约、**已上线生产库变更四步法** + `inspect_db_schema.py` |
+| **`database-design`** | Phase 2 数据库 | 业务对象先行、3NF + 历史快照论证、金额禁 `FLOAT`、`BIGINT→string` 契约、**已上线生产库变更四步法** + `tbls`/`Atlas`/原生 `--schema-only` |
 | **`backend-skeleton`** | Phase 3 后端 | 单一成熟框架锁定（禁多选摇摆与幻觉包）、最小可运行“四条线”、**7 步证据化验收（11 类真实 JSON 响应 + 运行证据包）** 产出 `backend-ssot.md` |
 | **`testing-and-acceptance`** | Phase 4 测试验收 | 人工功能闭环走查、故障注入**防假测试**、清“墓碑代码”（保回归测试与运行日志两条红线）、5 类双向收敛审计与 **四道发版验收门** |
 | **`security-audit`** | Phase 4 安全 | 查改分离铁律、服务端重算与三态防越权（IDOR）、密钥吊销轮换、8 向量攻击者渗透验证、**服务器锁四门**与 AI 高危扫描三轮去伪 |

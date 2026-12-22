@@ -51,7 +51,7 @@ Execute **Phase 1 (Skeleton Only)**—do **not** build full business pages yet:
 - [ ] Wire UI component library, single icon library, Design Tokens (including z-index scale), theme provider, and optional i18n stub.
 - [ ] Build shared layout shells (`AppShell`, `AuthLayout`), `ProtectedRoute` + `403`/`404` + `ErrorBoundary`, unified `services/http` client (with optional typed mock toggle), and standard `Loading` / `Empty` / `Error` state components.
 - [ ] Render one minimal flagship shell route and **visually inspect it in a real browser across desktop + narrow mobile viewports** (checking button wrapping, contrast, icon-text alignment, and the Brand Test).
-- [ ] Verify dev/build commands pass without errors, create a **Git commit checkpoint** (`chore: bootstrap frontend skeleton`), and only then iterate module by module.
+- [ ] Verify dev/build commands + **automated frontend boundary guardrails** (domain-cohesive splitting with `500` warn / `800` hard cap exempting pure i18n/token sheets, zero dead code/redundant state flags, reuse existing hooks/helpers instead of duplicating, `as any = 0`, `@ts-ignore = 0`, single HTTP transport with zero stray `fetch()`, and controlled `shared/` growth) pass without errors, create a **Git commit checkpoint** (`chore: bootstrap frontend skeleton`), and only then iterate module by module.
 
 ## Retrofitting an Existing Project (存量项目“补骨架/对接口”模式)
 

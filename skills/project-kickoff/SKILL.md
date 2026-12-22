@@ -28,7 +28,7 @@ Interview collaboratively (**2–4 focused questions per turn**, offering concre
 
 ### Step 3: Materialize Acyclic Charter & 6-Element Feature Docs (`docs/`)
 Once choices converge, write a **strictly one-way acyclic document set** using [references/templates.md](references/templates.md) (**pragmatism over perfection**; keep sensitive commercial/budget notes in `.gitignore`-excluded `dev-docs/`):
-- **Core Charter (`docs/project-charter.md`)**: All 8 mandatory sections (Overview, MVP Boundaries & Non-Goals, User Journeys, Core Business Objects, Initial Form Factor, Differentiator, v1→v2 Macro-Stages where every stage closes a real user business loop, Verifiable v1 Acceptance Rules).
+- **Core Charter (`docs/project-charter.md`) & North Star (`docs/vision.md`)**: All 8 mandatory charter sections (Overview, MVP Boundaries & Non-Goals, User Journeys, Core Business Objects, Initial Form Factor, Differentiator, v1→v2 Macro-Stages where every stage closes a real user business loop, Verifiable v1 Acceptance Rules). For long-lived products, distill the 5–8 **immutable product redlines** into a ≤40-line `docs/vision.md` (North Star) so future AI turns self-filter off-track design choices without interrupting the owner.
 - **6-Element Feature List (`docs/feature-list.md`)**: For multi-feature projects, specify *Who uses it, Inputs, Outputs/State, Roles/Permissions, Happy Path, Edge/Error Cases* per feature. Extract complex state machines (RBAC, orders, payments, or uncertain modules) into standalone docs linked one-way from `feature-list.md` (ban circular doc references and ban premature code-level plans before stack lock).
 
 ### Step 4: Initialize Baseline & Hand Off to Next Stage

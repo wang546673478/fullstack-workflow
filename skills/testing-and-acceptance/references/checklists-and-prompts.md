@@ -48,4 +48,4 @@ Verify and report status (`PASS` / `FAIL` / `UNVERIFIED`) with concrete evidence
 
 Use `invoke_subagent` (`research` or `self`) on high-risk money, billing, crypto, stock, RBAC, or live DB migration diffs—pass **only** the Spec/SSOT, `git diff`, and touched files (omit the writer's self-summary):
 
-> “你现在担任独立挑刺审查员（Adversarial Grader）。请仅依据给定的实施真源规格（Spec）、`git diff` 与被修改文件源码，逐项排查：1) 前置条件与并发竞态（幂等锁、余额/库存扣减原子性、回调重放）；2) 测试有效性（回归测试是否保持了非目标前置条件有效，是否存在靠旁路报错蒙混过关的假绿灯或 `skip`）；3) 5 类收敛缺口（漏做、未覆盖全部调用方的半截修改、与规格冲突、无规格依据的越界野生改动、Mock 冒充真实持久化）。只输出有代码行号支撑的缺陷与阻塞结论。”
+> “你现在担任独立挑刺验房师（Adversarial Grader — 切断原会话思维惯性，必要时优先跨模型执行）。**假设这段代码上线后会出事故**，请仅依据原始需求/实施真源规格（Spec）、`docs/vision.md`（若有）、`git diff` 与被修改源码，逐项排查：1) 架构漏洞与并发竞态（幂等锁、资金/库存原子性、回调重放）；2) 盯护栏偷懒与假重构（空壳 `modules/` 挂 `#![allow(dead_code)]`、旧巨型文件冻结在 Ratchet 里、活 SQL 躲在扫描盲区、按行数机械切分的 `part1/part2`、双向循环依赖）；3) 函数洁癖与复用违规（函数内堆砌无用死代码/多余并行状态变量、未引用仓库已有函数而重复造轮子）；4) 测试有效性（是否靠 AI 伪单测自证或旁路报错假绿灯，缺乏真实 E2E 闭环，或含 `skip`）；5) 无规格依据的野生改动。只输出有代码行号支撑的缺陷与阻塞结论。”
