@@ -13,13 +13,13 @@
 2. **风险分层执行（Tier 0 / Tier 1 / Tier 2）——拒绝官僚主义**
    - **Tier 0（≤3 文件小修小补，不碰库表/鉴权/金额/契约）**：零额外文档、零子代理，改完跑通测试即收口。
    - **Tier 1（常规模块开发）**：单份阶段实施真源文档（`docs/stages/stage-N-ssot.md`）追踪 `Baseline → Spec → Plan → Task → Evidence`，拒绝维护双倍 `*-history.md` 废话账本。
-   - **Tier 2（高危改动：支付/计费/库存/RBAC/生产库表迁移/正式发版）**：强制唤醒 **写审分离独立挑刺子代理（Writer-vs-Grader）**，只喂 `Spec + git diff + 被改源码`，专抓并发竞态、旁路报错假绿灯与无需求依据的野生改动。
-3. **不造轮子：开源社区一哥优先 + 2 个极简 AI 专属防翻车脚本（合计 382 行）**
-   - **开源社区门禁装配清单（`fullstack-workflow/references/oss-guardrail-configs.md`）**：拒绝手写脆脆弱弱的多语言正则分析器，直接给项目装配经过社区实战验证的一线工具——**`lefthook` / `prek`**（增量只扫暂存文件）、**`gitleaks`**（diff 密钥扫描）、**`Biome` / `Ruff`+`complexipy` / `Clippy` / `lizard`**（真 AST/编译器级函数长度 + 嵌套 + 认知复杂度）、**`jscpd` v5**（150+ 语言 Token 级跨文件与函数内重复块查重）、**`ast-grep`**（跨语言 AST 架构红线与反作弊规则）、**`knip`**（死导出与孤儿文件清理）、**`tbls` / `Atlas` / `pg_dump --schema-only`**（零业务行完整库表结构导出）。
-   - `fullstack-workflow/scripts/scan_repo_context.py`：0.1 秒低 Token 只读仓库画像 + **本机开源门禁工具链探针**（零语法解析，自动跳过 `.env*`/私钥与符号链接死循环，探测 `AGENTS.md`/`docs/`/`engineering-manifest.json` 及已装/缺失的开源门禁 CLI）。
-   - `git-workflow/scripts/pre_commit_gate.py`：专补开源社区空白的 **AI 提交防翻车门禁**（拦截半暂存 `MM` 漂移、测试 `skipped` 假绿灯降级、跑测试篡改工作树的冻树校验、`dev-docs/` 误提交、`*_part1` 机械切分文件名、≤4 行空壳模块与存量超大文件 Ratchet 棘轮）。
-4. **`engineering-manifest.json` 无缝双端兼容桥**
-   - 当检测到老项目已绑定 [`engineering-workflow`](https://github.com/wang546673478/engineering-workflow) 时，自动激活 **7 条硬兼容规则**（保护控制面与哈希标记、同步暂存 `documentation_impact` 文档、交接前运行 `check_project.py`），在 Antigravity 与 Codex 之间切换零摩擦。
+   - **Tier 2（高危改动：支付/计费/库存/RBAC/生产库表迁移/大规模架构重构/正式发版）**：强制唤醒 **写审分离独立挑刺子代理（Writer-vs-Grader）**，**锁死高阶推理模型（`Model: "pro"`，严禁快模型继承自审）**，只喂 `Spec + git diff + 被改源码` 并强制实跑只读门禁贴退出码，专抓并发竞态、零引用空壳、旁路报错假绿灯与无需求依据的野生改动。
+3. **不造轮子：开源社区一哥优先 + 2 个极简 AI 专属防翻车脚本**
+   - **开源社区门禁装配清单（`fullstack-workflow/references/oss-guardrail-configs.md`）**：拒绝手写脆脆弱弱的多语言正则分析器，直接给项目装配经过社区实战验证的一线工具——**`lefthook` / `prek`**（增量只扫暂存文件）、**`gitleaks`**（diff 密钥扫描）、**`Biome` / `Ruff`+`complexipy` / `Clippy` / `lizard`**（真 AST/编译器级函数长度 + 嵌套 + 认知复杂度）、**`jscpd` v5**（150+ 语言 Token 级跨文件与函数内重复块查重）、**`ast-grep`**（跨语言全工作区负向 AST 架构红线与反作弊规则）、**`knip`**（抓 0 引用装饰空壳、死导出与孤儿文件）、**`tbls` / `Atlas` / `pg_dump --schema-only`**（零业务行完整库表结构导出）。
+   - `fullstack-workflow/scripts/scan_repo_context.py`：<0.4 秒低 Token 只读仓库画像 + **并发会话/脏工作树预警 + 嵌套子目录开源门禁探针**（检测 `.git/index.lock`、10 分钟内并发会话改动、`MM`/`RM` 半暂存、`docs/vision.md`、嵌套门禁配置与 `node_modules/.bin` 工具链）。
+   - `git-workflow/scripts/pre_commit_gate.py`：专补开源社区空白的 **AI 提交防翻车门禁**（拦截半暂存 `MM`/`RM` 漂移、测试 `skipped` 假绿灯降级、冻树校验、`dev-docs/` 误提交、`*_part1` 机械切分、**0 行空代码文件、≤4 行空壳模块、`#![allow(dead_code)]` 死码掩盖、超大爆炸批次告警**与 Stage 向上回流总纲提醒）。
+4. **`engineering-manifest.json` 双端无损兼容（Mode A）与 4 步干净退役（Mode B）**
+   - 当检测到老项目已绑定 [`engineering-workflow`](https://github.com/wang546673478/engineering-workflow) 时，既支持激活 **7 条硬兼容规则**在 Antigravity 与 Codex 间零摩擦共存，也支持按 **4 步干净退役协议**安全剥离运行期耦合文件、清理双份历史账本并收口到 `fullstack-workflow` 单一真源。
 
 ---
 

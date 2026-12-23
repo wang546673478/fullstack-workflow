@@ -120,38 +120,49 @@ Verify all 6 checks before pushing to a public repo or deploying v1 online:
 
 ---
 
-## 7. Lightweight Baseline vs. Spec Separation & Bottom `Correction Log`
+## 7. Bidirectional Truth Backflow & Bottom `Correction Log` (`双向受控回流`)
 
-Do **not** create twin `*-current.md` + `*-history.md` file pairs. Keep one living document per domain, explicitly tag claims when mixed (`[Verified-Code]`, `[Verified-Runtime]`, `[Mock/Stub]`, `[Known-Bug]`, `[Target-Plan]`), and record factual baseline corrections in a 3-line bottom table:
+Do **not** create twin `*-current.md` + `*-history.md` file pairs. Keep one living document per domain, explicitly tag claims when mixed (`[Verified-Code]`, `[Verified-Runtime]`, `[Mock/Stub]`, `[Known-Bug]`, `[Target-Plan]`), and enforce **both directions** of truth backflow:
+
+1. **Runtime / Code → Doc Backflow**: Whenever code inspection or live testing disproves a baseline claim, fix the document immediately and append 1 row to its bottom `Correction Log`. (Conversely, if buggy code violates a user-confirmed Spec, fix the code—never silently weaken the Spec.)
+2. **Stage SSOT → Top-Level Master Skeleton Upward Sync**: Whenever a stage execution plan (`docs/stages/stage-N-ssot.md`) adopts a pragmatic option that changes table counts/names, directory paths, or API envelopes compared to top-level master SSOTs (`docs/database-design-plan.md`, `docs/backend-ssot.md`, `docs/frontend-skeleton-plan.md`), **update the top-level master SSOT and append a `Correction Log` row in the exact same stage-closing commit** (preventing stale "134 ideal tables vs. 227 actual tables" drift).
 
 ```markdown
-## Baseline Correction Log (事实纠偏记录 — 仅在代码/实测证伪原文档描述时追加)
-| Date / Commit | Corrected Fact | Proof (File / Command) |
+## Baseline Correction Log (事实纠偏与阶段上浮同步记录)
+| Date / Commit | Corrected Fact | Proof (File / Command / Stage SSOT) |
 | :--- | :--- | :--- |
 | `2026-12-20` | `/api/v1/orders` returns `items` (not `data.list`) | `backend/routes/orders.ts:42` |
+| `2026-12-22` | Phase 4A kept 227 live physical table names (Option A) instead of 134 renamed tables | `docs/stages/stage-phase4-ssot.md`, `backend/migrations/0001..0012` |
 ```
 
 ---
 
-## 8. `engineering-manifest.json` Seamless Compatibility Bridge (双工作流无损兼容桥)
+## 8. `engineering-manifest.json` Bridge (Mode A: Coexistence) & Clean Decommission (Mode B: Retirement)
 
-Whenever `scan_repo_context.py` or root inspection detects `engineering-manifest.json` or `<!-- engineering-workflow:start -->` in `AGENTS.md` (e.g., repos governed by `engineering-workflow` in Codex/GPT), obey these **7 Hard Compatibility Rules** so switching between Antigravity and Codex never trips `check_project.py` blockers:
+Whenever `scan_repo_context.py` detects `engineering-manifest.json` or `<!-- engineering-workflow:start -->` in `AGENTS.md`:
 
+### Mode A — Seamless Coexistence (7 Hard Compatibility Rules when keeping Codex/DSH `engineering-workflow` active)
 1. **Control-Plane Freeze**: Never edit `engineering-manifest.json`, `scripts/check_project.py`, or any path under `control_plane.protected_paths` (and never set `ENGINEERING_CONTROL_PLANE_APPROVED=1`) unless the user explicitly asks to modify the control plane.
 2. **Hash-Marker Preservation**: Never edit or reformat text inside `<!-- engineering-workflow:start --> ... <!-- engineering-workflow:end -->` or `<!-- engineering-review:... -->` blocks; place new notes outside hash-bound markers.
-3. **Co-Stage Triggered `documentation_impact` Docs**: Before committing, match touched source paths against the active task's `documentation_impact[].when_paths` in `engineering-manifest.json` and update + `git add` **every** triggered `document_ids` target in the same commit (update the `IMPACT` doc even for pure internal refactors).
+3. **Co-Stage Triggered `documentation_impact` Docs + Keep Relative Links Valid**: Before committing, match touched source paths against the active task's `documentation_impact[].when_paths` in `engineering-manifest.json`, update + `git add` **every** triggered `document_ids` target in the same commit, and update moved file paths inside `planning/` so `check_project.py` never fails on broken local links or uncovered directories.
 4. **Zero Unstaged Tracked Drift**: `check_project.py --mode commit` rejects unstaged tracked edits or partially staged files—keep the working tree clean before running commit checks.
-5. **Safe Report Output Path**: Write checker reports only to `work/<TASK-ID>-<mode>-current.json` or `.gitignore`-excluded scratch paths so receipt generation never dirties tracked files.
+5. **Safe Report Output Path**: Write checker reports only to `work/<TASK-ID>-<mode>-current.json` (inside project root, `.gitignore`-excluded)—never outside repo root (`path escapes project root`) and never dirtying tracked files.
 6. **Preserve `baseline.status` & `skill_review` Fields**: When closing or updating a bound task, keep existing required manifest/doc metadata valid rather than stripping unfamiliar fields.
-7. **Pre-Handoff Gate Command**: Before handing a bound repo back to Codex/GPT, run:
-   `python scripts/check_project.py --root . --manifest engineering-manifest.json --mode commit --task <ACTIVE-TASK-ID> --run-checks`
+7. **Wire into Local Gate Runner**: Include `python <path>/check_project.py --root . --manifest engineering-manifest.json --mode commit --task <ACTIVE-TASK-ID> --run-checks` inside the repo's local gate script so drift is caught before commit, not at handoff.
+
+### Mode B — 4-Step Clean Decommission Protocol (when the user explicitly chooses to retire `engineering-workflow` and standardize on `fullstack-workflow`)
+Never blindly `rm -rf planning/` in one stroke! Execute these 4 surgical steps in **one dedicated, verified commit** on a clean working tree:
+1. **Step D1 — Grep & Relocate Live Runtime/Deploy/Test Assets**: Search all non-`planning/` code, CI, deploy, and test scripts for hard references to `engineering-manifest.json`, `check_project.py`, `planning/`, and `.planning/` (e.g., migration SHA-384 `.tsv` manifests read by cutover scripts or release contract unit tests). Move live runtime/test assets into permanent domain folders (`docs/` or `<backend>/migrations/`), update their path references, and remove obsolete tests that only lint `planning/*.md` archive anchors.
+2. **Step D2 — Purify `AGENTS.md` & Add `docs/vision.md`**: Remove the `<!-- engineering-workflow:start --> ... <!-- engineering-workflow:end -->` block and purge contradictory or obsolete branch rules from `AGENTS.md`. Create `docs/vision.md` (`≤40` lines of non-negotiable product & safety redlines) and point `AGENTS.md` cleanly to `docs/vision.md`, `docs/progress.md`, and active skeleton SSOTs.
+3. **Step D3 — Remove Control-Plane & Duplicate Ledgers**: Delete `engineering-manifest.json` (and `scripts/check_project.py` if tracked in-repo), archive or remove `planning/` (`*-历史.md` ledgers) and duplicate `.planning/` scratch folders so **one** SSOT directory (`docs/`) remains.
+4. **Step D4 — Verify Zero Collateral Breakage**: Run the full unit/contract/guardrail gate suite (`pre_commit_gate.py` + backend/frontend tests) to prove zero runtime or deploy script depended on deleted `planning/` paths, then commit (`chore(workflow): decommission engineering-workflow and consolidate on fullstack-workflow SSOT`).
 
 ---
 
 ## 9. North-Star `docs/vision.md` & Anti-Gaming Executable Guardrails (防 AI 盯护栏偷懒与上下文膨胀)
 
 ### A. Two-Layer Memory Governance (`vision.md` + Rule-of-≥2 `AGENTS.md` Pruning)
-- **`docs/vision.md` (Immutable North Star, ≤40 lines)**: Never write vague fluff (*"write clean code"*). State 5–10 **non-negotiable product invariants and hard redlines** (e.g., *"Never silently drop user edits"*, *"New features opt-in by default"*, *"Default theme s11 must stay visually frozen when editing game themes"*). When AI hits a fork, it self-filters against `vision.md` instead of pinging the human on every decision.
+- **`docs/vision.md` (Immutable North Star, ≤40 lines)**: Never write vague fluff (*"write clean code"*). State 5–10 **non-negotiable product invariants and hard redlines** (e.g., *"Never silently drop user edits"*, *"New features opt-in by default"*, *"Default light theme must stay visually frozen when editing seasonal themes"*). When AI hits a fork, it self-filters against `vision.md` instead of pinging the human on every decision.
 - **Rule-of-≥2 Backtrack Pruning**: Never dump every one-off bug into `AGENTS.md` (bloated rules double token cost and dilute attention). Only add a rule after reviewing session history proves the **same mistake occurred ≥ 2 times**, and compress/remove superseded rules so total `AGENTS.md` length stays flat.
 
 ### B. Domain Cohesion, Function Hygiene & 4 Anti-Gaming Loopholes
@@ -170,11 +181,12 @@ Real multi-phase AI refactors prove that **executable guardrails hold 100% even 
   3. **Zero Dead / Bloat Code Inside Functions**: Run `knip` (TS/JS), `cargo clippy -D dead_code` (Rust), or `ruff` (`F401`/`F841`) to strip unreachable branches, unused exports, commented-out leftovers, and orphan files.
   4. **Single Canonical Variable / State (`变量能用一个绝不用多个`)**: Never maintain redundant parallel flags or duplicate temp copies of the same state/value—keep one authoritative variable and derive secondary views cleanly.
   5. **Search-Before-Write & Reuse-First (`能引用就绝不重写`)**: Before writing any helper, validator, formatter, query, or UI primitive, search existing shared/domain modules and **call or cleanly parameterize the existing function** instead of writing a duplicate twin. Run `jscpd` v5+ (token-normalized sliding window across 150+ languages) to surface renamed function clones and extractable inner blocks; **only extract within the same domain or pure utilities—never force-merge accidental cross-domain lookalikes**.
-- **4 Guardrail-Gaming Loopholes to Close**:
-  1. **Ratchet-Freezing + Hollow Shell Loophole**: AI leaves 1,000–2,000 line monoliths frozen inside a ratchet and creates empty 4-line `modules/*/routes.rs` with `#![allow(dead_code)]` or zero-reference `Port` traits. **Fix**: Require **Phase Burn-Down Targets** + `ast-grep` rule banning `#![allow(dead_code)]` + `pre_commit_gate.py` blocking ≤4-line hollow shells + `knip`/compiler dead-code checks.
-  2. **Scope-Hole Evasion**: Checking SQL isolation *only* inside `repos/` lets live `sqlx::query` linger in root `storage/src/*.rs`. **Fix**: Write **Whole-Repo Negative-Scope `ast-grep` Rules** (*"Zero production SQL anywhere outside `repos/` and `db.rs`"*).
-  3. **Type-Alias Masking & Bidirectional Cycles**: Keeping `pub type LegacyStore = NewHub;` lets old imports compile indefinitely; `domainA ↔ domainB` cycles preserve tight coupling. **Fix**: Delete compatibility aliases in the same phase and enforce **Acyclic Domain Imports** (keep single-direction bridges when sharing DB transactions).
-  4. **Git Churn Conflict Hotspots**: Run native `git log --since="30 days ago" --no-merges --name-only --pretty=format:` frequency sorting (see [oss-guardrail-configs.md](oss-guardrail-configs.md)) to prioritize splitting files with the highest 30-day commit churn (a stable 700-line file needs zero splitting; a 450-line file edited 30 times/month must be split).
+- **5 Guardrail-Gaming Loopholes to Close (plus Atomic Batch & Tier-2 Model Discipline)**:
+  1. **Ratchet-Freezing, 0-Line Files & 15–80L Zero-Reference Decorative Shells**: AI leaves 1,000+ line monoliths frozen inside a ratchet, leaves 0-line empty files or 1–3 line forwarding shells, or creates 15–80 line `services/api/*.ts` / `layouts/AppShell.tsx` / `ports.rs` files with **zero live business callers** just to satisfy a directory checklist. **Fix**: Enforce **Same-Commit Live Wiring** (every new shared/skeleton/port module must wire **≥ 1 real production caller in the same commit**), block 0-line files + `≤4`-line shells + `#![allow(dead_code)]` via `pre_commit_gate.py` & `ast-grep`, and run `knip` (TS/JS) + `cargo clippy --all-targets -- -D dead_code` (Rust) to fail on zero-reference exports.
+  2. **Scope-Hole Evasion**: Checking line caps only in `service/src` + `storage/src` lets 1,300-line monoliths hide in `domain/src/`; checking `!important` only in `features/` leaves `themes/` and `app/` unguarded; checking SQL only inside `repos/` lets SQL linger in root `storage/src/*.rs`. **Fix**: Write **Whole-Workspace Negative-Scope Rules** covering **all** production crates/packages (`domain/`, `service/`, `storage/`, `app/`, `features/`, `themes/`, `scripts/`, `deploy/`), explicitly listing only narrow declarative exemptions (`migrations/`, `locales/`, `.d.ts`, `tokens.css`).
+  3. **Type-Alias Masking & Bidirectional Cycles (Across Both Storage AND Service Layers)**: Keeping `pub type LegacyStore = NewHub;` lets old imports compile indefinitely; guarding cycles only in `storage/src/repos/` lets `service/src/modules/` form new `identity ↔ catalog/ops/play` cycles. **Fix**: Delete compatibility type aliases and stale maintenance scripts referencing dropped tables in the same phase, and enforce **Acyclic Domain Imports (DAG)** across `repos/`, `service/src/modules/`, and frontend `features/`.
+  4. **Fast-Model Self-Grading & Mega-Batch Tree Destruction**: Switching a session to a fast executor model (e.g., Hydrogen / Flash) causes `invoke_subagent` (`Model: "inherit"`) to spawn a fast-model Tier 2 Grader that rubber-stamps `APPROVE` in <60s, and causes `/goal` refactors to `git mv` 150+ files at once into an uncompilable `RM` partial-staged mess. **Fix**: Pin Tier 2 Graders to **`Model: "pro"`** with mandatory live command execution, and enforce an **Atomic Compile Batch Cap (`≤15–20` code files / 1 domain per compile-green cycle)**—never start moving domain `N+1` while domain `N` has compile errors.
+  5. **Git Churn Conflict Hotspots**: Run native `git log --since="30 days ago" --no-merges --name-only --pretty=format:` frequency sorting (see [oss-guardrail-configs.md](oss-guardrail-configs.md)) to prioritize splitting files with the highest 30-day commit churn (a stable 700-line file needs zero splitting; a 450-line file edited 30 times/month must be split).
 
 ### C. Ready-to-Use Cohesion, Reuse & Guardrail Audit Prompts
 - **Cohesion, Reuse & Hotspot Audit (OSS-First)**:

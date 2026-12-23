@@ -1,6 +1,31 @@
 # Best-in-Class OSS Guardrail Config Templates (不造轮子：开源社区门禁装配清单)
 
-Never hand-write multi-language regex parsers, bracket counters, or `information_schema` SQL scripts. Assemble these battle-tested OSS tools per project stack and keep `pre_commit_gate.py` strictly for AI-specific failure modes (`MM` partial staging, `skipped` fake-green tests, Frozen-Tree checks, `*_part1` splits, hollow shells, `dev-docs/`).
+Never hand-write multi-language regex parsers, bracket counters, or `information_schema` SQL scripts. Assemble these battle-tested OSS tools per project stack and keep `pre_commit_gate.py` strictly for AI-specific failure modes (`MM`/`RM` partial staging, `skipped` fake-green tests, Frozen-Tree checks, `*_part1` splits, 0-line files & `<=4L` hollow shells, `#![allow(dead_code)]`, mega-batch warnings, `dev-docs/`).
+
+---
+
+## 0. Step-0 OSS Toolchain Readiness & Zero-Excuse Bootstrap
+
+When `scan_repo_context.py` reports missing OSS tools before a refactor or feature phase, **install or wire them via package devDependencies / `npx` / `uvx` first—never fall back to writing custom regex tests**:
+
+- **Frontend / Node / Monorepo (`package.json` or nested `ui/app/package.json`)**:
+  ```bash
+  npm install -D @biomejs/biome knip jscpd @ast-grep/cli lefthook
+  npx lefthook install
+  ```
+- **Python (`uv` / `pipx`)**:
+  ```bash
+  uv tool install ruff && uv tool install complexipy && uv tool install lizard
+  ```
+- **Secrets & Git Hooks (Windows `winget` / macOS `brew`)**:
+  ```bash
+  # Windows:
+  winget install EvilMartians.Lefthook Gitleaks.Gitleaks
+  # macOS:
+  brew install lefthook gitleaks ast-grep
+  ```
+- **Rust (`rustup` built-in)**:
+  Place `clippy.toml` at the Cargo workspace root (e.g., `backend/clippy.toml`) and wire `cargo clippy --workspace --all-targets -- -D dead_code -W clippy::cognitive_complexity -W clippy::too_many_lines` (escalate `-W` to `-D` on newly touched crates once legacy debt is burned down).
 
 ---
 
@@ -156,10 +181,19 @@ rule:
 
 ## 5. Dead Exports, Secret Scanning, DB Schema & Git Hotspots
 
-- **Dead code / orphan files**:
-  - TS/JS: `npx --yes knip` (catches unused exports, files, and dependencies).
-  - Rust: `cargo clippy --all-targets -- -D dead_code`.
-  - Python: `ruff check --select F401,F841`.
+- **Dead code, 0-reference decorative shells & orphan files**:
+  - **TS/JS (`knip.json` — catches 0-import `services/api/*.ts` & unwired `layouts/AppShell.tsx` exports)**:
+    ```json
+    {
+      "$schema": "https://unpkg.com/knip@5/schema.json",
+      "entry": ["src/main.tsx", "src/index.tsx", "tests/**/*.test.{ts,tsx,js,mjs}"],
+      "project": ["src/**/*.{ts,tsx,js,jsx}"],
+      "ignore": ["src/locales/**"]
+    }
+    ```
+    Run: `npx --yes knip --no-progress` (must pass with 0 unused files / 0 dead skeleton exports before claiming any module wired).
+  - **Rust**: `cargo clippy --workspace --all-targets -- -D dead_code -D unused_imports`.
+  - **Python**: `ruff check --select F401,F841`.
 - **Secret scanning (diff content, not just filenames)**:
   - `gitleaks protect --staged --redact` (staged diff) / `gitleaks detect --source . --redact` (full scan).
 - **Read-only zero-row DB schema introspection** (replaces custom `information_schema` scripts):
