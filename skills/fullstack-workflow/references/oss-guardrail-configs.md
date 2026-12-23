@@ -1,6 +1,6 @@
 # Best-in-Class OSS Hard Guardrail Config Templates (全开源硬门禁装配清单：重嵌套复杂度、零消音、全仓无盲区)
 
-Never hand-write multi-language regex parsers, bracket counters, Tarjan cycle scripts, or `information_schema` SQL scripts. Assemble these battle-tested OSS tools for **every** language stack detected in the repository, enforce **100% hard exit-code blocking (`error` / `-F`, NEVER downgrade to `warn` / `-W`)**, and keep `pre_commit_gate.py` strictly for AI-specific behavioral failure modes (`MM`/`RM` partial staging, `skipped` fake-green tests, Frozen-Tree checks, `*_part1` splits, 0-line files, zero-definition forwarding shells, inline suppression additions, substantive-vs-mechanical batch size, and `gitleaks`/`lychee` hard enforcement).
+Never hand-write multi-language regex parsers, bracket counters, or `information_schema` SQL scripts. Assemble these battle-tested OSS tools for **every** language stack detected in the repository, enforce **100% hard exit-code blocking (`error` / `-F`, NEVER downgrade to `warn` / `-W`)**, and keep `pre_commit_gate.py` strictly for AI-specific behavioral failure modes (empty-stage fake passes, `MM`/`RM` partial staging, non-zero `skipped`/`ignored` tests, SHA-256 Frozen-Tree checks, `*[-_]part1`/`*[-_]remaining`/`*[-_]supplement` splits, 0-line files, zero-definition forwarding shells, multi-line inline suppressions, substantive-vs-mechanical batch size, and compiler-semantic `cargo-modules` DOT cycle checks).
 
 ---
 
@@ -12,7 +12,7 @@ Before modifying **any** business code, run:
 python ~/.agents/skills/fullstack-workflow/scripts/scan_repo_context.py --root . --verify-ready
 ```
 
-If `--verify-ready` exits `1`, **AI MUST auto-install every missing OSS tool and wire the missing config files below, then re-run `--verify-ready` until it exits `0`**:
+`--verify-ready` verifies **both** binary availability AND config content fingerprints (blocking 0-byte empty `{}` configs, `warn`/`off` downgrades, missing `preview = true` on Ruff `PLR1702`, and fake `exit 0` `.git/hooks/pre-commit` scripts). If it exits `1`, **auto-install every missing OSS tool and wire the exact configs below, then re-run `--verify-ready` until it exits `0`**:
 
 - **System Binaries (Secrets, Offline Doc-Link Check & Git Hooks)**:
   ```bash
@@ -23,16 +23,16 @@ If `--verify-ready` exits `1`, **AI MUST auto-install every missing OSS tool and
   # macOS (brew):
   brew install gitleaks lychee lefthook
   ```
-- **Frontend / Node / Monorepo (`package.json` or nested `ui/app/package.json`)**:
+- **Frontend / Node / Monorepo (root `package.json` or nested `frontend/package.json`)**:
   ```bash
   npm install -D @biomejs/biome oxlint knip dependency-cruiser @ls-lint/ls-lint jscpd @ast-grep/cli lefthook
   npx lefthook install
   ```
-  *(Fallback if `gitleaks` binary cannot be installed in a locked container: `npm install -D @secretlint/cli @secretlint/secretlint-rule-preset-recommend`.)*
+  *(Monorepo tip: If `package.json` lives inside `frontend/` or `apps/web/` rather than repo root, either add a minimal root dev-tooling `package.json` or invoke `./frontend/node_modules/.bin/<tool>` directly in `lefthook.yml`—never run bare `npx` at a root without `node_modules`, which stalls for seconds on Windows or fails offline!)*
 - **Python (whenever ANY `.py` file exists in repo — including `scripts/` or `deploy/`!)**:
   ```bash
-  uv tool install ruff && uv tool install complexipy && uv tool install tach
-  # (Or `python -m pip install ruff complexipy tach`)
+  uv tool install ruff && uv tool install complexipy
+  # Add `uv tool install tach` when the repo contains a multi-module Python package (`__init__.py`)
   ```
 - **Rust (`rustup` + `cargo-modules`)**:
   ```bash
@@ -42,65 +42,87 @@ If `--verify-ready` exits `1`, **AI MUST auto-install every missing OSS tool and
 
 ---
 
-## 1. Unified Staged-File Hard Hook Runner (`lefthook.yml` — Clean Every Touched File)
+## 1. Unified Staged-File Hard Hook Runner (`lefthook.yml` — Fast Local Binaries, Clean Every Touched File)
 
-Runs whole-file hard checks (`error` / `-F`) on every staged file (`{staged_files}`). **No legacy exemptions on touched files**: if you touch a file with a 6-level nested monster function or dead export, refactor and clean it in the same commit rather than bypassing or downgrading the rule.
+Runs whole-file hard checks (`error` / `-F`) on every staged file (`{staged_files}`). Pass `--skip-oss-subgates` to `pre_commit_gate.py` inside `lefthook.yml` so `gitleaks` and `lychee` execute once in parallel rather than twice (standalone `pre_commit_gate.py` runs them automatically). Also ignore `.complexipy_cache/` and `.ruff_cache/` in `.gitignore`.
 
 ```yaml
 # lefthook.yml (Install hook into .git/hooks/pre-commit: npx lefthook install)
+# Note: If node_modules lives in `frontend/`, replace `./node_modules/.bin/` with `./frontend/node_modules/.bin/`.
 pre-commit:
   parallel: true
   commands:
     ai-guard:
-      run: python -c "import pathlib,subprocess,sys; s=pathlib.Path.home()/'.agents/skills/git-workflow/scripts/pre_commit_gate.py'; sys.exit(subprocess.call([sys.executable,str(s),'--root','.']))"
+      run: python -c "import pathlib,subprocess,sys; s=pathlib.Path.home()/'.agents/skills/git-workflow/scripts/pre_commit_gate.py'; sys.exit(subprocess.call([sys.executable,str(s),'--root','.','--skip-oss-subgates']))"
     secrets:
       run: gitleaks protect --staged --no-banner --redact
     dir-whitelist:
-      run: npx --yes @ls-lint/ls-lint
+      run: ./node_modules/.bin/ls-lint
     doc-links:
-      glob: "**/*.md"
-      run: lychee --offline --no-progress --include-fragments AGENTS.md README.md docs/
+      run: lychee --config lychee.toml --offline --no-progress --include-fragments AGENTS.md README.md docs/
     ts-biome:
-      glob: "**/*.{ts,tsx,js,jsx,mjs}"
-      run: npx @biomejs/biome check --no-errors-on-unmatched {staged_files}
+      glob: "**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}"
+      run: ./node_modules/.bin/biome check --no-errors-on-unmatched {staged_files}
     ts-oxlint-nesting:
-      glob: "**/*.{ts,tsx,js,jsx,mjs}"
-      run: npx oxlint -c .oxlintrc.json {staged_files}
+      glob: "**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}"
+      run: ./node_modules/.bin/oxlint -c .oxlintrc.json {staged_files}
+    ts-knip:
+      glob: "**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}"
+      run: ./node_modules/.bin/knip --no-progress
     ts-dag:
       glob: "**/*.{ts,tsx,js,jsx}"
-      run: npx depcruise --config .dependency-cruiser.cjs src
+      run: ./node_modules/.bin/depcruise --config .dependency-cruiser.cjs frontend/src
+    rust-clippy:
+      glob: "**/*.rs"
+      run: cargo clippy --workspace --all-targets -- -F dead_code -F unused_imports -F clippy::excessive_nesting -F clippy::cognitive_complexity
     py-ruff:
       glob: "**/*.py"
-      run: ruff check --config ruff.toml --ignore-noqa {staged_files}
+      run: ruff check --ignore-noqa {staged_files}
     py-cognitive:
       glob: "**/*.py"
       run: complexipy --max-complexity-allowed 20 {staged_files}
     ast-rules:
-      run: npx @ast-grep/cli scan --config sgconfig.yml
+      run: ./node_modules/.bin/ast-grep scan --config sgconfig.yml
     clones:
-      glob: "**/*.{rs,ts,tsx,js,jsx,py,go,css}"
-      run: npx jscpd --config .jscpd.json --silent {staged_files}
+      glob: "**/*.{rs,ts,tsx,js,jsx,py,go}"
+      run: ./node_modules/.bin/jscpd --config .jscpd.json --silent .
+
+pre-push:
+  parallel: true
+  commands:
+    rust-module-dag:
+      glob: "**/*.rs"
+      run: python -c "import pathlib,subprocess,sys; s=pathlib.Path.home()/'.agents/skills/git-workflow/scripts/pre_commit_gate.py'; sys.exit(subprocess.call([sys.executable,str(s),'--root','.','--check-rust-dag','--skip-oss-subgates']))"
 ```
 
 ---
 
-## 2. Control-Flow Nesting Depth (`<=4`), Cognitive Complexity (`<=20`) & Compiler-Forbid Dead Code
+## 2. Calibrated Nesting Depth (`<=4`), Cognitive Complexity (`<=20` / JSX & Rust `<=30`) & Compiler-Forbid Dead Code
 
-**Core Calibration (Why We Do NOT Hard-Cap File `500L` or Function `150L`)**:
-- Cohesive flat single-page forms/settings UIs (`600–800L` JSX) and flat serial DB transactions (`200–300L` sequential SQL steps with `?` early returns) have **low nesting (`1–2` levels) and low cognitive complexity (`<12`)**—splitting them mechanically destroys readability and wastes tokens.
-- Therefore: **DO NOT enable hard function line-count caps (`too_many_lines` / `max-lines-per-function`) or 500-line file caps!** Hard-block strictly on **Control-Flow Nesting Depth (`<= 4`)** + **Cognitive Complexity (`<= 20`)**, while `pre_commit_gate.py` leaves files `<= 800L` 100% warning-free (`801–1200L` soft notice, `> 1200L` hard god-file cap).
+**Empirical Calibration (Zero Good-Code False Positives, Zero Monster Functions)**:
+- **Why no 500L file / 150L function death caps**: Cohesive flat single-page forms (`400–800L` JSX) and flat serial SQL transactions (`200–300L` sequential `.await?` steps) are far cleaner intact than sliced into 6 artificial helper files. `pre_commit_gate.py` leaves files `<= 800L` 100% warning-free (`801–1200L` soft notice, `> 1200L` hard god-file cap).
+- **Cross-Language Nesting Calibration (`<= 4` control-flow levels inside functions)**: TS `oxlint` (`max-depth: 4`) and Python `ruff` (`max-nested-blocks = 4`) count from `0` inside a function body. Rust Clippy `excessive_nesting` counts outer `impl Foo {` (`1`) + `fn bar() {` (`2`), so **`clippy.toml` MUST set `excessive-nesting-threshold = 6`** (`6 - 2 = 4` control-flow levels inside methods—eliminating guard-clause false positives!).
+- **Cross-Language Cognitive Complexity Calibration**: Pure logic files (`.ts`, `.js`, `.py`, `.go`) hard-block at **`<= 20`**. React JSX components (`.tsx`/`.jsx`, where `{cond && <X/>}` and `??` accumulate branch points) and Rust functions (where `.await?` expands in HIR) hard-block at **`<= 30`**—preserving flat forms and serial ledger transactions while crushing `50–200+` god components!
 
 ### A. TypeScript / JavaScript — `biome.json` + `.oxlintrc.json` (Both Hard `"error"`)
 
-`biome.json` (enforces Cognitive Complexity `<= 20`, bans barrel forwarding shells, bans `any`, zero function-line death cap):
+`biome.json` (`.ts` cognitive `<= 20`, `.tsx` JSX cognitive `<= 30`, Tailwind v4 CSS safe, bans business barrel shells while exempting UI design-system primitive entrypoints):
 ```json
 {
-  "$schema": "https://biomejs.dev/schemas/2.0.0/schema.json",
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "files": {
+    "includes": ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx", "**/*.mjs", "**/*.cjs", "**/*.mts", "**/*.cts"]
+  },
   "formatter": { "enabled": false },
   "assist": { "enabled": false },
+  "css": {
+    "parser": { "tailwindDirectives": true },
+    "linter": { "enabled": false }
+  },
   "linter": {
     "enabled": true,
     "rules": {
+      "recommended": false,
       "complexity": {
         "noExcessiveCognitiveComplexity": {
           "level": "error",
@@ -115,15 +137,46 @@ pre-commit:
         "noExplicitAny": "error"
       }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["**/*.tsx", "**/*.jsx"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveCognitiveComplexity": {
+              "level": "error",
+              "options": { "maxAllowedComplexity": 30 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["**/components/ui/index.ts", "**/components/common/index.ts", "**/layouts/index.ts"],
+      "linter": {
+        "rules": {
+          "performance": {
+            "noBarrelFile": "off"
+          }
+        }
+      }
+    }
+  ]
 }
 ```
 
-`.oxlintrc.json` (enforces Control-Flow Nesting Depth `max-depth <= 4`—ignores JSX tag nesting so rich UI pages are never false-flagged—plus React hooks safety):
+`.oxlintrc.json` (disables noisy default/experimental rule categories so it strictly enforces `max-depth <= 4` and core React Hooks):
 ```json
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "unicorn"],
+  "plugins": ["react", "typescript"],
+  "categories": {
+    "correctness": "off",
+    "suspicious": "off",
+    "pedantic": "off",
+    "style": "off"
+  },
   "rules": {
     "eslint/max-depth": ["error", { "max": 4 }],
     "react/exhaustive-deps": "error",
@@ -133,16 +186,18 @@ pre-commit:
 }
 ```
 
-### B. Rust — `clippy.toml` + Compiler-Native `-F` (`Forbid` Overrides All `#[allow]`)
+### B. Rust — `clippy.toml` + Compiler-Native `-F` (`Forbid` Overrides All `#[allow]` & `#[expect]`)
 
 Place `clippy.toml` at Cargo workspace root:
 ```toml
-# clippy.toml — Hard control-flow nesting & cognitive complexity (no artificial function line cap!)
-excessive-nesting-threshold = 4
-cognitive-complexity-threshold = 20
+# clippy.toml
+# Clippy counts outer `impl` (1) + `fn` (2), so 6 = max 4 control-flow nesting levels inside methods.
+excessive-nesting-threshold = 6
+# Calibrated to 30 for Rust `.await?` HIR expansion in flat serial DB transactions (hard-blocks >30).
+cognitive-complexity-threshold = 30
 ```
 
-Run in local gate runner & CI using **`-F` (`forbid`, NOT `-D` or `-W`!)** so neither `#![allow(...)]` nor item-level `#[allow(...)]` can ever silence dead code or complexity violations:
+Run in `lefthook.yml`, local gate runner, and CI using **`-F` (`forbid`, NOT `-D` or `-W`!)** so `#![allow(...)]`, `#[allow(...)]`, and `#[expect(...)]` all fail compilation with `E0453`:
 ```bash
 cargo clippy --workspace --all-targets -- \
   -F dead_code \
@@ -150,23 +205,24 @@ cargo clippy --workspace --all-targets -- \
   -F clippy::excessive_nesting \
   -F clippy::cognitive_complexity
 ```
-*(Tip: Also declare `[workspace.lints.rust] dead_code = "forbid"` and `unused_imports = "forbid"` inside root `Cargo.toml` so plain `cargo check` enforces it automatically.)*
 
-### C. Python — `ruff.toml` (`--ignore-noqa`) + `complexipy`
+### C. Python — `ruff.toml` (`preview = true` + `--ignore-noqa`) + `complexipy`
+
+**Critical**: Ruff's `PLR1702` (`too-many-nested-blocks`) is a preview rule—omitting `preview = true` causes `PLR1702` to silently do nothing! Always include `preview = true` + `explicit-preview-rules = true` and ignore `E501` line-width noise:
 ```toml
 # ruff.toml — Whole-repo Python coverage (including scripts/ and deploy/!)
 [lint]
-select = ["E", "F", "C90", "PLR1702", "RUF100", "SIM"]
+preview = true
+explicit-preview-rules = true
+select = ["E", "F", "PLR1702", "RUF100"]
+ignore = ["E501"]
 
 [lint.pylint]
 max-nested-blocks = 4
-
-[lint.mccabe]
-max-complexity = 15
 ```
-Run with **`--ignore-noqa`** so inline `# noqa: F401` comments cannot bypass dead-code or nesting gates:
+Run with **`--ignore-noqa`** (omit `--config ruff.toml` if storing `[tool.ruff.lint]` inside `pyproject.toml`):
 ```bash
-ruff check --config ruff.toml --ignore-noqa .
+ruff check --ignore-noqa .
 complexipy --max-complexity-allowed 20 .
 ```
 
@@ -175,22 +231,30 @@ Enable `gocognit` (`min-complexity: 20`), `nestif` (`min-complexity: 4`), `unuse
 
 ---
 
-## 3. Symmetric Directory Whitelists & Compiler/AST Module DAG (Zero Hand-Written Graph Scripts)
+## 3. True Top-Level Directory Whitelists & Compiler/AST Module DAG
 
-### A. Whole-Repo Symmetric Top-Level Directory Whitelist — `.ls-lint.yml`
-Lock **every** production source root symmetrically (never lock `service/src` while leaving `storage/src` or repo root unguarded!):
+### A. Symmetric Top-Level Directory Whitelist — `.ls-lint.yml`
+Plain `.dir: kebab-case` only checks casing and allows arbitrary rogue folders (`temp-dump/`, `misc_v2/`). Use `regex:^...$` on each production source root to **hard-lock the exact allowed top-level directories**, plus `/*:` for recursive naming hygiene:
 
 ```yaml
-# .ls-lint.yml — Enforces naming & symmetric directory hygiene across all layers
+# .ls-lint.yml — Locks top-level directory whitelists AND recursive naming across all layers
 ls:
   frontend/src:
+    .dir: regex:^(app|pages|layouts|components|features|services|shared|config|styles|locales|assets)$
+  frontend/src/*:
     .dir: kebab-case
-    .ts: kebab-case | camelCase
+    .ts: kebab-case | camelCase | PascalCase
     .tsx: PascalCase | kebab-case
   backend/service/src:
+    .dir: regex:^(http|modules|infra|config|middleware)$
+    .rs: snake_case
+  backend/service/src/*:
     .dir: snake_case
     .rs: snake_case
   backend/storage/src:
+    .dir: regex:^(repos|migrations|models|ports)$
+    .rs: snake_case
+  backend/storage/src/*:
     .dir: snake_case
     .rs: snake_case
   backend/domain/src:
@@ -203,10 +267,14 @@ ignore:
   - target
   - dist
   - .venv
+  - .complexipy_cache
+  - .ruff_cache
+  - .jscpd
 ```
 
-### B. Frontend Feature Isolation, Orphan Detection & Acyclic DAG — `.dependency-cruiser.cjs`
-Replaces fragile hand-written regex boundary tests:
+### B. Frontend Feature Isolation & Runtime-Only Acyclic DAG — `.dependency-cruiser.cjs`
+Uses `(^|/)src/...` so it works identically whether invoked from repo root (`depcruise frontend/src`) or inside `frontend/` (`depcruise src`), and sets `preCompilationOnly: false` + `tsPreCompilationDeps: "specify"` so TypeScript compile-time-erased `import type` references never trigger false circular-dependency blocks:
+
 ```javascript
 /** @type {import('dependency-cruiser').IConfiguration} */
 module.exports = {
@@ -215,71 +283,86 @@ module.exports = {
       name: "no-circular",
       severity: "error",
       from: {},
-      to: { circular: true }
+      to: { circular: true, preCompilationOnly: false }
     },
     {
       name: "no-cross-feature-imports",
       severity: "error",
-      from: { path: "^src/features/([^/]+)/" },
-      to: { path: "^src/features/", pathNot: "^src/features/$1/" }
+      from: { path: "(^|/)src/features/([^/]+)/" },
+      to: { path: "(^|/)src/features/", pathNot: "(^|/)src/features/$2/" }
     },
     {
       name: "features-must-not-import-app",
       severity: "error",
-      from: { path: "^src/features/" },
-      to: { path: "^src/app/" }
+      from: { path: "(^|/)src/features/" },
+      to: { path: "(^|/)src/app/" }
     }
   ],
-  options: { doNotFollow: { path: "node_modules" } }
+  options: {
+    doNotFollow: { path: "node_modules" },
+    tsPreCompilationDeps: "specify"
+  }
 };
 ```
-Run: `npx depcruise --config .dependency-cruiser.cjs src`
 
-### C. Rust Domain DAG — `cargo-modules`
-Enforce compiler-semantic acyclic domain structure (tune `--max-depth` to domain module depth, e.g. `repos/<domain>` and `modules/<domain>`, so intra-domain parent/child `super::` splits remain natural while cross-domain 2-node/N-node cycles fail hard):
+### C. Rust Module-Only DAG — `cargo-modules` DOT + `pre_commit_gate.py --check-rust-dag`
+**Do NOT pass `--acyclic` directly to `cargo-modules`**: upstream `cargo-modules --acyclic` checks the unfiltered HIR graph first and false-positives on every struct with `new()` or fields (`Struct -> Struct::new -> Struct` `owns`+`uses` loop). Instead, `pre_commit_gate.py --check-rust-dag` invokes `cargo modules dependencies -p <crate> --lib --no-externs --no-sysroot --no-owns`, rolls item `uses` edges up to their enclosing `mod` nodes, and runs Tarjan cycle detection:
 ```bash
-cargo modules dependencies --lib --acyclic --max-depth 2 --no-externs --no-sysroot
+python ~/.agents/skills/git-workflow/scripts/pre_commit_gate.py --root . --check-rust-dag --skip-oss-subgates
 ```
 
-### D. Python Module Boundaries & DAG — `tach.toml`
-Run `tach check` (`uv tool install tach`) on multi-module Python backends to enforce strict unidirectional domain imports and zero circular dependencies.
+### D. Python Package Boundaries & DAG — `tach.toml`
+When the repository contains a multi-module Python package (`__init__.py`), configure `tach.toml` and run `tach check` (`uv tool install tach`) to enforce unidirectional domain imports and zero circular dependencies (standalone `scripts/` or `deploy/` utilities do not require `tach`).
 
 ---
 
 ## 4. Whole-Repo Clone Detection, AST Rules, Dead Exports & Offline Doc Links
 
-- **Token-Normalized Clone Detection (`.jscpd.json` — Whole-Repo Negative Scope)**:
+- **Whole-Repo Token-Normalized Clone Detection (`.jscpd.json` — Never Pass `{staged_files}`!)**:
+  Passing `{staged_files}` to `jscpd` compares staged files *only against each other*, missing 100% of code copied from unstaged files! Always scan `.` (`<1s` with ignores) and keep `threshold` tight (`1`):
   ```json
   {
-    "threshold": 3,
+    "threshold": 1,
     "minLines": 15,
     "minTokens": 80,
     "reporters": ["console"],
     "ignore": [
       "**/node_modules/**", "**/target/**", "**/dist/**", "**/.venv/**",
-      "**/migrations/**", "**/locales/**", "**/i18n/**", "**/*.d.ts",
-      "**/*.test.*", "**/*.spec.*", "**/tests/**", "**/*_tests.rs"
+      "**/.complexipy_cache/**", "**/migrations/**", "**/locales/**", "**/i18n/**",
+      "**/*.d.ts", "**/*.test.*", "**/*.spec.*", "**/tests/**", "**/*_tests.rs"
     ],
     "absolute": false
   }
   ```
-  Run from repo root: `npx jscpd --config .jscpd.json .`
 - **Cross-Language Architecture Rules (`sgconfig.yml` + `rules/ast-grep/`)**:
-  Keep whole-repo negative-scope AST rules for stack-specific invariants (e.g., `no-sql-outside-repos.yml` blocking `sqlx::query*` outside `**/repos/**` and `**/db.rs`, or `no-raw-fetch-outside-transport.yml` blocking raw `fetch()` outside `services/transport.ts`).
-- **TS/JS Dead Exports & Zero-Reference Decorative Shells (`knip.json`)**:
+  Create `rules/ast-grep/` (must exist on disk!) with at least one project boundary rule (e.g. `no-raw-fetch-outside-transport.yml` or `no-sql-outside-repos.yml`):
+  ```yaml
+  # sgconfig.yml
+  ruleDirs:
+    - rules/ast-grep
+  ```
+- **TS/JS Dead Exports & Zero-Reference Shells (`knip.json`)**:
   ```json
   {
-    "$schema": "https://unpkg.com/knip@5/schema.json",
-    "entry": ["src/main.tsx", "src/index.tsx", "tests/**/*.test.{ts,tsx,js,mjs}"],
-    "project": ["src/**/*.{ts,tsx,js,jsx}"],
-    "ignore": ["src/locales/**"]
+    "$schema": "https://unpkg.com/knip@6/schema.json",
+    "workspaces": {
+      "frontend": {
+        "entry": ["src/main.tsx", "src/index.tsx", "tests/**/*.test.{ts,tsx,js,mjs}"],
+        "project": ["src/**/*.{ts,tsx,js,jsx}"],
+        "ignore": ["src/locales/**"]
+      }
+    }
   }
   ```
-  Run (MUST be default-on in local gate runner & CI): `npx knip --no-progress`
-- **Offline Markdown, `AGENTS.md` & SSOT Link/Anchor Verification (`lychee`)**:
-  Write **all** repository file references inside `AGENTS.md`, nested `**/AGENTS.md`, and `docs/**/*.md` as standard relative Markdown links (`[label](relative/path.rs)` or `[doc](stages/stage-1-ssot.md#section)`). Verify offline in milliseconds:
-  ```bash
-  lychee --offline --no-progress --include-fragments AGENTS.md "**/AGENTS.md" README.md "docs/**/*.md"
+  *(For single-root frontend repos without `frontend/`, place `entry`/`project`/`ignore` at the top level of `knip.json`.)*
+- **Offline Markdown, `AGENTS.md` & SSOT Link Verification (`lychee.toml`)**:
+  Write **all** repository file references inside `AGENTS.md`, nested `**/AGENTS.md`, and live SSOT docs as standard relative Markdown links (`[label](relative/path.rs)` or `[doc](stages/stage-1-ssot.md#section)`—**never** append `:30` line numbers like `[file](path.rs:30)` which `lychee` treats as a broken filename!):
+  ```toml
+  # lychee.toml — Fast offline verification of active SSOTs & AGENTS.md while excluding historical archives
+  offline = true
+  include_fragments = true
+  no_progress = true
+  exclude_path = ["docs/archive", "node_modules", "target", "dist", ".venv", ".complexipy_cache"]
   ```
 - **30-Day Git Churn Conflict Hotspots** (decide whether an `800–1200L` file actually needs splitting):
   - Bash/zsh: `git log --since="30 days ago" --no-merges --name-only --pretty=format: | sort | uniq -c | sort -rn | head -n 15`

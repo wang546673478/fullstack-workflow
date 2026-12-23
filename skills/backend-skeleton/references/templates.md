@@ -98,9 +98,9 @@ Add **only** this concise high-level rule to the root `AGENTS.md` (or `GEMINI.md
 ```markdown
 ## Backend Architecture Governance (SSOT Pointer)
 
-1. **Read SSOT First**: Before adding or modifying any backend endpoint, service, middleware, or dependency, read and strictly follow `docs/backend-ssot.md`.
-2. **Enforce Verified Boundaries**: Respect the directory responsibility table, 4-layer separation (Entry → Validation/Auth → Business Service/Transaction → Data Access), unified list/object/error JSON envelopes, `request_id` logging, and fixed startup commands in `docs/backend-ssot.md`.
-3. **Maximize Framework Reuse & No Silent Drift**: Prefer native framework mechanisms for HTTP status codes, validation, routing, middleware, DI, and error handling. Never switch frameworks, alter directory structure, invent ad-hoc response shapes, or add core dependencies without first explaining why to the user and updating `docs/backend-ssot.md`.
+1. **Read SSOT First**: Before adding or modifying any backend endpoint, service, middleware, or dependency, read and strictly follow [docs/backend-ssot.md](docs/backend-ssot.md).
+2. **Enforce Verified Boundaries**: Respect the directory responsibility table, 4-layer separation (Entry → Validation/Auth → Business Service/Transaction → Data Access), unified list/object/error JSON envelopes, `request_id` logging, and fixed startup commands in [docs/backend-ssot.md](docs/backend-ssot.md).
+3. **Maximize Framework Reuse & No Silent Drift**: Prefer native framework mechanisms for HTTP status codes, validation, routing, middleware, DI, and error handling. Never switch frameworks, alter directory structure, invent ad-hoc response shapes, or add core dependencies without first explaining why to the user and updating [docs/backend-ssot.md](docs/backend-ssot.md).
 4. **Server-Side Security Floor**: Enforce business rules, state transitions, and object-level ownership (`user_id`/`workspace_id`) on the backend; never trust frontend checks or hardcode secrets/URLs.
 ```
 

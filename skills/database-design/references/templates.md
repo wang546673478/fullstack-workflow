@@ -76,9 +76,9 @@ Use these templates during **Steps 6–7** (or when retrofitting a chaotic exist
 Merge these rules into the repository root `AGENTS.md` (or `GEMINI.md`) so future AI turns never corrupt the database structure:
 
 ```markdown
-## Database Schema & Migration Guardrails
+## Database Schema & Migration Guardrails ([docs/database-design-plan.md](docs/database-design-plan.md))
 
-1. **Schema/Migration First (Single Source of Truth)**: Never execute ad-hoc `CREATE TABLE` or `ALTER TABLE` directly against a database without first updating the tracked schema/migration files (`[e.g., prisma/schema.prisma or migrations/]`) and stating the business reason for the change.
+1. **Schema/Migration First (Single Source of Truth)**: Never execute ad-hoc `CREATE TABLE` or `ALTER TABLE` directly against a database without first updating the tracked schema/migration files ([migrations/](backend/migrations/) — link the exact tracked path in your repo) and stating the business reason for the change.
 2. **3NF by Default, Justify Any Duplication**: Keep columns atomic (1NF), scoped to the table's primary entity (2NF), and free of transitive duplicates (3NF). Historical snapshots (e.g., order price/address at purchase) or performance denormalizations must be explicitly documented in schema comments.
 3. **Field & Type Discipline**:
    - Use English `snake_case` for all tables and columns, plus UTC `created_at` and `updated_at`.

@@ -33,30 +33,30 @@ Keep the repository root clean, predictable, English `kebab-case`, and locked sy
 
 ## 2. Unified Slim Full-Stack `AGENTS.md` Master Template (`Ep03`, `Ep20`, `Ep22`, `Ep30`)
 
-Place in the auto-read path of the active coding agent (`AGENTS.md` / `GEMINI.md` / `CLAUDE.md`) **after** tech stack & skeletons are locked. **Mandatory Link Rule**: Write every referenced repo file/directory inside `AGENTS.md` (and any nested `**/AGENTS.md`) as a standard relative Markdown link `[name](relative/path)`—never bare unverified backtick paths—so `lychee --offline` catches stale paths immediately on every refactor:
+Place in the auto-read path of the active coding agent (`AGENTS.md` / `GEMINI.md` / `CLAUDE.md`) **after** tech stack & skeletons are locked. **Mandatory Link Rule**: Write every referenced repo file/directory inside `AGENTS.md` (and any nested `**/AGENTS.md`) as a standard relative Markdown link `[name](relative/path)`—**only linking SSOT files that actually exist on disk, and never using `path.rs:30` colon-line suffixes**—so `lychee --offline` catches stale paths immediately on every refactor:
 
 ```markdown
 # Project Engineering Constitution (`AGENTS.md`)
 
-## 1. Product Scope, Stage SSOT & Anti-Drift ([Vision](docs/vision.md), [Charter](docs/project-charter.md), [Progress](docs/progress.md))
-- Run `scan_repo_context.py --root . --verify-ready` (must exit `0`; auto-install any missing OSS guardrail first), then read [docs/vision.md](docs/vision.md), [docs/progress.md](docs/progress.md), and the active Stage SSOT (`docs/stages/*.md`). Implement **only** the current sub-stage, stop to report 3-group evidence (`completed vs. remaining`, `exact files + omissions/extras`, `verification output + next sub-stage`), and wait for confirmation before advancing.
+## 1. Product Scope, Stage SSOT & Anti-Drift ([Vision](docs/vision.md), [Progress](docs/progress.md))
+- Run `scan_repo_context.py --root . --verify-ready` (must exit `0`; auto-install any missing OSS guardrail first), then read [docs/vision.md](docs/vision.md), [docs/progress.md](docs/progress.md) (plus [docs/project-charter.md](docs/project-charter.md) when present), and the active Stage SSOT (`docs/stages/*.md`). Implement **only** the current sub-stage, stop to report 3-group evidence (`completed vs. remaining`, `exact files + omissions/extras`, `verification output + next sub-stage`), and wait for confirmation before advancing.
 - Write any chat requirement adjustment back into the Stage SSOT before coding. If a change touches foundation pillars (tech stack, directory layout, core DB schema, auth, payment), **STOP** and output an Impact Assessment first.
 
 ## 2. Code Hygiene, Nesting Complexity & Anti-Gaming Hard Gates
-- **Nesting & Cognitive Complexity First**: Hard-block on control-flow nesting depth `> 4` and cognitive complexity `> 20` (`ERROR` / `-F`, never downgrade to `warn`). Do **not** shatter cohesive flat single-page forms or serial DB transactions to hit arbitrary 500L/150L caps (whole files `<= 800L` are completely free; `> 1200L` is hard-blocked).
-- **Zero Suppression & Zero Forwarding Shells**: Never silence dead code or complexity with `#[allow(dead_code)]`, `#![allow(dead_code)]`, `biome-ignore`, `@ts-ignore`, or `# noqa` (enforced via Rust `-F dead_code -F unused_imports`, `ruff --ignore-noqa`, `knip`, Biome `noBarrelFile`, and `pre_commit_gate.py`). Clean every touched legacy file in the same commit.
+- **Nesting & Cognitive Complexity First**: Hard-block on control-flow nesting depth `> 4` (`clippy.toml` `excessive-nesting-threshold = 6`) and cognitive complexity `> 20` (`.tsx` JSX views & Rust serial `.await?` transactions `> 30`) at `ERROR` / `-F` level—never downgrade to `warn`. Do **not** shatter cohesive flat single-page forms or serial DB transactions to hit arbitrary 500L/150L caps (whole files `<= 800L` are completely free; `> 1200L` is hard-blocked).
+- **Zero Suppression & Zero Forwarding Shells**: Never silence dead code or complexity with `#[allow(...)]`, `#[expect(...)]`, `biome-ignore`, `@ts-ignore`, `oxlint-disable`, or `# noqa` (enforced via Rust `-F dead_code -F unused_imports`, `ruff --ignore-noqa`, `knip`, Biome `noBarrelFile`, and `pre_commit_gate.py`). Clean every touched legacy file in the same commit.
 
 ## 3. Frontend Guardrails ([docs/frontend-skeleton-plan.md](docs/frontend-skeleton-plan.md))
 - Reuse locked framework conventions, UI library, single icon set, and layout shells. Extract UI patterns repeated **>2 times** into reusable components.
-- Pull all styles/z-indexes from [tokens.css](frontend/src/styles/tokens.css), obey negative token prohibitions, and enforce feature isolation + 0 circular dependencies via `.dependency-cruiser.cjs`.
+- Pull all styles/z-indexes from [tokens.css](frontend/src/styles/tokens.css), obey negative token prohibitions, and enforce feature isolation + 0 runtime circular dependencies via `.dependency-cruiser.cjs`.
 
 ## 4. Database & Backend Guardrails ([docs/database-design-plan.md](docs/database-design-plan.md), [docs/backend-ssot.md](docs/backend-ssot.md))
 - **Migration First & Zero Data Loss**: Update tracked migrations before any DB change. **Never** run `migrate reset`, `DROP TABLE`, or `TRUNCATE` on existing data without a verified backup and explicit user approval.
-- Obey 4-layer separation, 11 JSON envelopes, redacted `request_id` operational logs, symmetric top-level folder whitelists (`.ls-lint.yml`), whole-repo SQL isolation (`ast-grep`), and acyclic domain imports (`cargo-modules` / `tach`).
+- Obey 4-layer separation, 11 JSON envelopes, redacted `request_id` operational logs, symmetric top-level folder regex whitelists (`.ls-lint.yml`), whole-repo SQL isolation (`ast-grep`), and acyclic module imports (`pre_commit_gate.py --check-rust-dag` / `tach`).
 
 ## 5. Git, Substantive Batch Cap & Doc-Link Discipline
-- Keep substantive logic refactors to **1 domain (`<=15–20` substantive files)** per compile-green commit (mechanical `import`/`use` path updates across callers are auto-exempted).
-- Before every commit, pass all OSS hard gates (`lefthook` / `gitleaks` / `lychee --offline` / `pre_commit_gate.py`) with zero skipped tests and zero broken doc links.
+- Keep substantive logic refactors to **1 domain (`<=20` target, `>30` hard-blocked)** per compile-green commit (multi-line mechanical `import`/`use` path updates across callers are auto-exempted).
+- Stage candidate files first, then pass all OSS hard gates (`lefthook` / `gitleaks` / `lychee --offline` / `pre_commit_gate.py`) with zero non-zero skipped/ignored tests and zero broken doc links.
 ```
 
 ---
@@ -162,12 +162,12 @@ Execute all 4 surgical steps in **one dedicated, verified commit** on a clean wo
    - *Hard Fix*: Biome `"noBarrelFile": "error"` + `"noReExportAll": "error"` (TS/JS) and `pre_commit_gate.py` semantic zero-definition shell detection (Rust/Python) reject pure re-export files **regardless of line count**; `.ls-lint.yml` locks **every** production source root symmetrically.
 3. **Loophole 3 — Arbitrary 500L File / 150L Function Caps vs. Unchecked Deep Nesting**:
    - *Old failure*: Hard 500L file / 150L function caps forced AI to slice cohesive single-page forms and flat SQL transactions into scattered fragments, while 6-level nested monster functions survived inside 250-line files because complexity rules were downgraded to `warn` / `-W`.
-   - *Hard Fix*: Drop function line caps and 500L file caps (`<=800L` free, `>1200L` hard cap). Enforce **Control-Flow Nesting Depth `<= 4`** (`Clippy excessive_nesting`, `Oxlint max-depth`, `Ruff PLR1702`) and **Cognitive Complexity `<= 20`** (`Clippy`, `Biome`, `complexipy`) at **`ERROR` / `-F` level** on every touched file (**4-Step Flattening Playbook**: Guard clauses/early `?` return → Extract cohesive inner loop/match body → Strategy/lookup table → Reuse shared helpers checked via `jscpd`).
-4. **Loophole 4 — Secondary-Language, Script & Orphan-Snapshot Scope Holes**:
-   - *Old failure*: `deploy/*.py`, `scripts/*.py`, secondary packages, and backup snapshot files (`*.before-*.tsx`) sat outside `ui/app/src` / `rust-lite/` scans.
-   - *Hard Fix*: `scan_repo_context.py --verify-ready` detects **every** language extension in the repo (including `.py` scripts) and mandates its full linter stack (`ruff` + `complexipy`); all OSS tools scan from repo root `.` with narrow build/generated `ignore` lists, and `pre_commit_gate.py` blocks `*.before-*` / `.bak` snapshot files.
+   - *Hard Fix*: Drop function line caps and 500L file caps (`<=800L` free, `>1200L` hard cap). Enforce **Control-Flow Nesting Depth `<= 4`** (`clippy.toml` `excessive-nesting-threshold = 6`, `Oxlint max-depth: 4`, `Ruff PLR1702` with `preview = true`) and **Cognitive Complexity `<= 20`** (`.tsx` JSX views & Rust `.await?` serial transactions `<= 30`) at **`ERROR` / `-F` level** on every touched file (**4-Step Flattening Playbook**: Guard clauses/early `?` return → Extract cohesive inner loop/match body → Strategy/lookup table → Reuse shared helpers checked via whole-repo `jscpd`).
+4. **Loophole 4 — Secondary-Language, Script, Hollow-Config & Orphan-Snapshot Scope Holes**:
+   - *Old failure*: `deploy/*.py`, `scripts/*.py`, secondary packages, 0-byte empty `{}` linter configs, and backup snapshot files (`*.before-*.tsx`) bypassed narrow `frontend/src` or `backend/` checks.
+   - *Hard Fix*: `scan_repo_context.py --verify-ready` detects **every** language extension in the repo (prioritizing manifests/code ahead of static asset folders) and validates **config content fingerprints** (blocking empty files, `warn`/`off` downgrades, and fake `exit 0` Git hooks); `pre_commit_gate.py` blocks `*.before-*` / `.bak` snapshots, `*[-_]part1`/`*[-_]remaining`/`*[-_]supplement` splits, and `staged=0` empty runs.
 5. **Loophole 5 — Mechanical Import-Sync Starving Always-Green Refactors**:
-   - *Old failure*: Counting raw staged file count (`<=20`) conflicted with compiled languages where moving 1 module requires updating 100 caller `use`/`import` lines to compile green.
-   - *Hard Fix*: `pre_commit_gate.py` uses `git diff --cached -M85%` to auto-exempt pure renames and import-only caller updates while capping **substantive logic-modified files at `<= 15–20` (1 domain)** per compile-green commit.
+   - *Old failure*: Counting raw staged file count (`<=20`) or single-line diff regexes miscounted Prettier/Rustfmt multi-line `import { ... }` / `use { ... }` caller updates during module moves.
+   - *Hard Fix*: `pre_commit_gate.py` compares import-stripped before/after file blobs (`git diff -M85%`) to 100% auto-exempt pure renames and multi-line import syncs while warning at **`21–30`** and hard-blocking at **`> 30` substantive logic-modified files** per compile-green commit.
 6. **Loophole 6 — Fast-Model Self-Grading & Stale `AGENTS.md` / Doc Links**:
-   - *Hard Fix*: Pin Tier 2 Graders explicitly to **`Model: "pro"`** with live gate execution, require clickable Markdown links for all repo paths in `**/AGENTS.md` and `docs/**/*.md`, and enforce `lychee --offline` on every doc/move commit.
+   - *Hard Fix*: Pin Tier 2 Graders explicitly to **`Model: "pro"`** with live `pre_commit_gate.py --diff-range` execution, require clickable Markdown links (zero `:line` suffixes) for all existing repo paths in `**/AGENTS.md` and active SSOTs, and enforce `lychee --offline` (`lychee.toml`) on every doc/move commit.

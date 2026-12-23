@@ -68,24 +68,24 @@ Use these templates in **Step 5** before writing Phase-1 application code.
 
 ## 2. Project Agent Constitution Snippet (`AGENTS.md` / `GEMINI.md`)
 
-Append or merge these rules into the project root `AGENTS.md` (or `GEMINI.md`) so every future AI session respects the skeleton boundaries:
+Append or merge these rules into the project root `AGENTS.md` (or `GEMINI.md`; adjust `frontend/src/` prefix to `src/` in single-package frontend repos so `lychee --offline` verifies every link) so every future AI session respects the skeleton boundaries:
 
 ```markdown
-## Frontend Architecture & UI Guardrails
+## Frontend Architecture & UI Guardrails ([docs/frontend-skeleton-plan.md](docs/frontend-skeleton-plan.md))
 
 1. **Framework & UI Library First**: Strictly follow the official conventions of [Framework]. Always reuse components from [UI Component Library] before writing custom controls. Do not hand-roll raw buttons, modals, inputs, selects, tables, or toasts when the UI library provides them.
-2. **Rule of >2 (No Copy-Paste UI)**: Whenever a similar UI structure appears more than twice across the project, extract it into a reusable component (`src/components/` for cross-domain UI, `src/features/<module>/components/` for module-scoped UI). Duplicate copy-pasted markup is forbidden.
-3. **Design Tokens Only (No Magic Styles)**: Pull all colors, font sizes, line heights, spacing, border radii, borders, and shadows from unified Design Tokens (`src/styles/tokens.css` / theme config). Do not scatter hardcoded hex values or arbitrary pixel values (`15px`, `13px`, `#3b82f6`) in page files.
+2. **Rule of >2 (No Copy-Paste UI)**: Whenever a similar UI structure appears more than twice across the project, extract it into a reusable component ([frontend/src/components/](frontend/src/components/) for cross-domain UI, `features/<module>/components/` for module-scoped UI). Duplicate copy-pasted markup is forbidden.
+3. **Design Tokens Only (No Magic Styles)**: Pull all colors, font sizes, line heights, spacing, border radii, borders, and shadows from unified Design Tokens ([tokens.css](frontend/src/styles/tokens.css)). Do not scatter hardcoded hex values or arbitrary pixel values (`15px`, `13px`, `#3b82f6`) in page files.
 4. **Layout, Routing & API Contract Boundaries**:
-   - Pages must mount inside `src/layouts/` shells (`AppShell`, `AuthLayout`) with `ProtectedRoute` and `ErrorBoundary`; never re-implement global navigation or sidebars inside individual pages.
-   - Keep domain logic inside `src/features/<module>/`; do not reach into another feature's internal files.
-   - Route all network calls through `src/services/http` (env-configured `baseURL`, never hardcoded `localhost`) and normalize backend DTOs (`snake_case`, `*_cents`, nullable fields) in service adapters so backend field changes never break page templates directly.
+   - Pages must mount inside [frontend/src/layouts/](frontend/src/layouts/) shells (`AppShell`, `AuthLayout`) with `ProtectedRoute` and `ErrorBoundary`; never re-implement global navigation or sidebars inside individual pages.
+   - Keep domain logic inside [frontend/src/features/](frontend/src/features/) (`<module>/`) with zero business barrel files; do not reach into another feature's internal files.
+   - Route all network calls through [frontend/src/services/](frontend/src/services/) (env-configured `baseURL`, never hardcoded `localhost`) and normalize backend DTOs (`snake_case`, `*_cents`, nullable fields) in service adapters so backend field changes never break page templates directly.
 5. **Theme, Icons, Z-Index & i18n Hygiene**:
    - Use only semantic theme tokens for colors and z-index layers (`--z-modal`, `--z-toast`, never arbitrary `99999`).
    - Use only `[Icon Library]` icons at consistent sizes; never use Emojis as UI icons.
-   - Keep user-facing text in centralized locale/copy files (`src/locales/`) and guard flex/grid containers (`min-w-0`, wrapping/truncation) against multi-language text expansion.
+   - Keep user-facing text in centralized locale/copy files ([frontend/src/locales/](frontend/src/locales/)) and guard flex/grid containers (`min-w-0`, wrapping/truncation) against multi-language text expansion.
 6. **Complete Page States & Safe Mutations**:
-   - Every data-driven view must handle `Loading`, `Empty`, `Error`, and `Ready` states using `src/components/common/`.
+   - Every data-driven view must handle `Loading`, `Empty`, `Error`, and `Ready` states using [frontend/src/components/common/](frontend/src/components/common/).
    - Every form submission/mutation button must lock (`loading`/`disabled`) while in flight to prevent double-submit, and destructive actions must confirm via `ConfirmDialog`.
 ```
 

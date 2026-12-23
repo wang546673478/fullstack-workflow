@@ -107,6 +107,6 @@ Follow a **strictly one-way acyclic document graph**: `project-charter.md → fe
 ```markdown
 ## Project Scope & Charter Governance
 
-1. **Charter First**: Read `docs/project-charter.md` (and `docs/feature-list.md` if present) before designing pages, schemas, or APIs. Keep every implementation aligned with the target user, core flow, and v1 MVP goal defined there.
-2. **Respect v1 Non-Goals**: Never implement features listed under "Deferred (v2+)" or "Explicit Non-Goals" without explicit user approval and updating `docs/project-charter.md` first.
+1. **Charter First**: Read [docs/project-charter.md](docs/project-charter.md) (and link `docs/feature-list.md` once created) before designing pages, schemas, or APIs. Keep every implementation aligned with the target user, core flow, and v1 MVP goal defined there.
+2. **Respect v1 Non-Goals**: Never implement features listed under "Deferred (v2+)" or "Explicit Non-Goals" without explicit user approval and updating [docs/project-charter.md](docs/project-charter.md) first.
 ```

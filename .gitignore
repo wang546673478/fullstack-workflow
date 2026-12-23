@@ -7,4 +7,8 @@ Thumbs.db
 !.env.example
 *.bak
 *.tmp
+.complexipy_cache/
+.ruff_cache/
+.mypy_cache/
+.jscpd/
 dev-docs/
