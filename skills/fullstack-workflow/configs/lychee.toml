@@ -1,0 +1,13 @@
+# Immutable Control-Plane Lychee Offline Baseline (lychee v0.24+ compatible)
+offline = true
+include_fragments = "anchor-only"
+no_progress = true
+exclude_path = [
+  "docs/archive",
+  "node_modules",
+  "target",
+  "dist",
+  ".venv",
+  ".complexipy_cache",
+  ".ruff_cache"
+]

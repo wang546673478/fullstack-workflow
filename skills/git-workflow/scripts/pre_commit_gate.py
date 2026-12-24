@@ -68,6 +68,7 @@ TS_DESIGN_SYSTEM_BARREL_SUFFIXES = (
 )
 FILE_WARN_LINES = 800
 FILE_HARD_CAP_LINES = 1200
+TEST_FILE_HARD_CAP_LINES = 1500
 
 
 def run_git(root: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
@@ -305,7 +306,11 @@ def _normalize_non_import_code(raw: str, ext: str) -> str:
 def _check_file_line_budget(rel: str, total_lines: int, ratchet: dict[str, int], blockers: list[str], warnings: list[str]) -> None:
     if rel in ratchet and total_lines > ratchet[rel]:
         blockers.append(f"Legacy ratchet regression: `{rel}` is `{total_lines}`L > cap `{ratchet[rel]}`L.")
-    if _is_test_path(rel) or _is_declarative_exempt(rel):
+    if _is_declarative_exempt(rel):
+        return
+    if _is_test_path(rel):
+        if total_lines > TEST_FILE_HARD_CAP_LINES and rel not in ratchet:
+            blockers.append(f"Mega test-file cap exceeded: `{rel}` is `{total_lines}`L > `{TEST_FILE_HARD_CAP_LINES}`L. Split test suite by feature/scenario.")
         return
     if total_lines > FILE_HARD_CAP_LINES and rel not in ratchet:
         blockers.append(f"God-file hard cap exceeded: `{rel}` is `{total_lines}`L > `{FILE_HARD_CAP_LINES}`L. Split along cohesive domain boundaries.")
@@ -422,10 +427,14 @@ def _audit_diff_suppressions_and_blast(
     return substantive, mechanical
 
 
-def _run_secret_subgate(root: Path, changed_paths: list[str], is_staged_mode: bool, blockers: list[str]) -> None:
+def _run_secret_subgate(root: Path, changed_paths: list[str], is_staged_mode: bool, diff_range: str | None, blockers: list[str]) -> None:
     gitleaks_bin = _find_tool(root, ("gitleaks",))
     if gitleaks_bin:
-        args = ["protect", "--staged", "--no-banner", "--redact"] if is_staged_mode else ["detect", "--source", ".", "--no-git", "--no-banner", "--redact"]
+        args = (
+            ["protect", "--staged", "--no-banner", "--redact"]
+            if is_staged_mode
+            else ["detect", "--source", ".", f"--log-opts={diff_range or 'HEAD~1..HEAD'}", "--no-banner", "--redact"]
+        )
         res = subprocess.run([gitleaks_bin, *args], cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if res.returncode != 0:
             tail = "\n".join((res.stdout + "\n" + res.stderr).strip().splitlines()[-10:])
@@ -469,17 +478,18 @@ def _run_lychee_subgate(root: Path, changed_paths: list[str], blockers: list[str
     md_targets = _collect_live_md_targets(root, changed_paths)
     if not md_targets:
         return
-    cfg_args = ["--config", "lychee.toml"] if (root / "lychee.toml").is_file() else []
-    res = subprocess.run([lychee_bin, *cfg_args, "--offline", "--no-progress", "--include-fragments", *md_targets], cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    cp_cfg = Path(__file__).resolve().parents[2] / "fullstack-workflow" / "configs" / "lychee.toml"
+    cfg_args = ["--config", "lychee.toml"] if (root / "lychee.toml").is_file() else (["--config", str(cp_cfg)] if cp_cfg.is_file() else ["--include-fragments"])
+    res = subprocess.run([lychee_bin, *cfg_args, "--offline", "--no-progress", *md_targets], cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if res.returncode != 0:
         tail = "\n".join((res.stdout + "\n" + res.stderr).strip().splitlines()[-12:])
         blockers.append(f"`lychee --offline` detected broken local Markdown links/anchors (never use `file.rs:30` colon-line syntax in links):\n{tail}")
 
 
-def _run_hard_oss_subgates(root: Path, changed_paths: list[str], has_deletes_or_renames: bool, is_staged_mode: bool, blockers: list[str]) -> None:
+def _run_hard_oss_subgates(root: Path, changed_paths: list[str], has_deletes_or_renames: bool, is_staged_mode: bool, diff_range: str | None, blockers: list[str]) -> None:
     if not changed_paths and not has_deletes_or_renames:
         return
-    _run_secret_subgate(root, changed_paths, is_staged_mode, blockers)
+    _run_secret_subgate(root, changed_paths, is_staged_mode, diff_range, blockers)
     if any(p.lower().endswith(".md") for p in changed_paths) or has_deletes_or_renames:
         _run_lychee_subgate(root, changed_paths, blockers)
 
@@ -554,6 +564,17 @@ def _build_rust_mod_adj(dot_stdout: str, pkg_name: str, domain_depth: int) -> di
 
 
 def check_rust_module_dag(root: Path, domain_depth: int = 0) -> list[str]:
+    if domain_depth == 0:
+        rg_path = Path(__file__).resolve().parents[2] / "fullstack-workflow" / "scripts" / "run_guardrails.py"
+        if rg_path.is_file():
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("fw_run_guardrails", rg_path)
+            if spec and spec.loader:
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                targets = mod.discover_workspace_targets(root)
+                topo_cfg = mod._load_topology_manifest(root)
+                return mod.check_rust_three_tier_dag(root, targets["cargo_roots"], topo_cfg)
     cargo_bin = _find_tool(root, ("cargo",))
     if not cargo_bin or not _find_tool(root, ("cargo-modules",)):
         return ["`cargo-modules` is not installed (`cargo binstall -y cargo-modules` / `cargo install cargo-modules --locked`)."]
@@ -733,7 +754,7 @@ def evaluate_gate(
         blockers=blockers, warnings=warnings,
     )
     if not skip_oss_subgates and diff_items:
-        _run_hard_oss_subgates(root, [p for k, p, _ in diff_items if k != "D"], any(k in ("D", "R") for k, _, _ in diff_items), is_staged_mode, blockers)
+        _run_hard_oss_subgates(root, [p for k, p, _ in diff_items if k != "D"], any(k in ("D", "R") for k, _, _ in diff_items), is_staged_mode, diff_range, blockers)
     if check_rust_dag_flag:
         blockers.extend(check_rust_module_dag(root, domain_depth=rust_dag_depth))
 

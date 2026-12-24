@@ -1,0 +1,15 @@
+# Immutable Control-Plane Ruff Baseline (fullstack-workflow v2.0)
+# Never add per-file-ignores for PLR1702; enforced across all repo .py files with --ignore-noqa.
+[lint]
+preview = true
+explicit-preview-rules = true
+select = ["E", "F", "PLR1702", "RUF100"]
+ignore = ["E501"]
+
+[lint.pylint]
+max-nested-blocks = 4
+
+[lint.per-file-ignores]
+"**/tests/**/*.py" = ["E402"]
+"**/*_test.py" = ["E402"]
+"**/test_*.py" = ["E402"]

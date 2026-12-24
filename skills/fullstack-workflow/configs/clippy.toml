@@ -1,0 +1,5 @@
+# Immutable Control-Plane Clippy Baseline (fullstack-workflow v2.0)
+# Clippy counts outer `impl` (1) + `fn` (2), so 6 = max 4 control-flow nesting levels inside methods.
+excessive-nesting-threshold = 6
+# Calibrated to 30 for Rust `.await?` HIR expansion in flat serial DB transactions.
+cognitive-complexity-threshold = 30

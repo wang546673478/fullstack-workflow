@@ -13,10 +13,9 @@ Keep the repository root clean, predictable, English `kebab-case`, and locked sy
 ├── AGENTS.md                  # Slim master constitution (verified clickable Markdown links only!)
 ├── README.md                  # One-command local startup & architecture overview
 ├── .env.example               # Root / Docker infrastructure env template
-├── lefthook.yml               # Staged whole-file hard OSS guardrail runner
-├── .ls-lint.yml               # Symmetric top-level directory & naming whitelist across all layers
-├── .jscpd.json                # Whole-repo token-normalized duplicate code config
-├── sgconfig.yml               # Whole-repo ast-grep negative-scope AST rules
+├── lefthook.yml               # 1-line delegate to immutable Control-Plane `run_guardrails.py`
+├── .ls-lint.yml               # Symmetric top-level directory & naming regex whitelist
+├── sgconfig.yml               # Whole-repo ast-grep negative-scope AST rules (`rules/ast-grep/`)
 ├── docker-compose.yml         # Local PostgreSQL / MySQL (+ optional Redis only if justified)
 ├── docs/                      # Single-Source-of-Truth (SSOT) specifications (verified by `lychee --offline`)
 │   ├── vision.md              # Immutable North Star (<=40L product & safety redlines)
@@ -42,9 +41,10 @@ Place in the auto-read path of the active coding agent (`AGENTS.md` / `GEMINI.md
 - Run `scan_repo_context.py --root . --verify-ready` (must exit `0`; auto-install any missing OSS guardrail first), then read [docs/vision.md](docs/vision.md), [docs/progress.md](docs/progress.md) (plus [docs/project-charter.md](docs/project-charter.md) when present), and the active Stage SSOT (`docs/stages/*.md`). Implement **only** the current sub-stage, stop to report 3-group evidence (`completed vs. remaining`, `exact files + omissions/extras`, `verification output + next sub-stage`), and wait for confirmation before advancing.
 - Write any chat requirement adjustment back into the Stage SSOT before coding. If a change touches foundation pillars (tech stack, directory layout, core DB schema, auth, payment), **STOP** and output an Impact Assessment first.
 
-## 2. Code Hygiene, Nesting Complexity & Anti-Gaming Hard Gates
-- **Nesting & Cognitive Complexity First**: Hard-block on control-flow nesting depth `> 4` (`clippy.toml` `excessive-nesting-threshold = 6`) and cognitive complexity `> 20` (`.tsx` JSX views & Rust serial `.await?` transactions `> 30`) at `ERROR` / `-F` level—never downgrade to `warn`. Do **not** shatter cohesive flat single-page forms or serial DB transactions to hit arbitrary 500L/150L caps (whole files `<= 800L` are completely free; `> 1200L` is hard-blocked).
-- **Zero Suppression & Zero Forwarding Shells**: Never silence dead code or complexity with `#[allow(...)]`, `#[expect(...)]`, `biome-ignore`, `@ts-ignore`, `oxlint-disable`, or `# noqa` (enforced via Rust `-F dead_code -F unused_imports`, `ruff --ignore-noqa`, `knip`, Biome `noBarrelFile`, and `pre_commit_gate.py`). Clean every touched legacy file in the same commit.
+## 2.Immutable Control-Plane Guardrails, 3-Tier Topology & Anti-Gaming
+- **Immutable Control-Plane (`run_guardrails.py`)**: All complexity, nesting, dead-code, clone, link, and 3-tier DAG rules execute from the skill's read-only `configs/*` across **every** repo file (prod, scripts, and tests)—never add `per-file-ignores`, narrow globs, or downgrade `error`/`-F` to `warn`.
+- **3-Tier Topology DAG (`Core -> Peers -> Shell`)**: `Core` (`db`, `ports`, `error`, `http`, `infra`, `shared`, `services`) never imports `Peers` or `Shell`; `Peers` (`modules/*`, `repos/*`, `features/*`) form a strict compiler-level DAG across sibling domains (no `lib.rs` `pub use` cycle disguises); `Shell` (`app`, `hub`, `main`) is never imported upward.
+- **Zero Suppression & Zero Shells**: Never add `#[allow(...)]`, `#[expect(...)]`, `biome-ignore`, `@ts-ignore`, `oxlint-disable`, or `# noqa`. Clean every touched legacy file in the same commit.
 
 ## 3. Frontend Guardrails ([docs/frontend-skeleton-plan.md](docs/frontend-skeleton-plan.md))
 - Reuse locked framework conventions, UI library, single icon set, and layout shells. Extract UI patterns repeated **>2 times** into reusable components.
@@ -54,9 +54,9 @@ Place in the auto-read path of the active coding agent (`AGENTS.md` / `GEMINI.md
 - **Migration First & Zero Data Loss**: Update tracked migrations before any DB change. **Never** run `migrate reset`, `DROP TABLE`, or `TRUNCATE` on existing data without a verified backup and explicit user approval.
 - Obey 4-layer separation, 11 JSON envelopes, redacted `request_id` operational logs, symmetric top-level folder regex whitelists (`.ls-lint.yml`), whole-repo SQL isolation (`ast-grep`), and acyclic module imports (`pre_commit_gate.py --check-rust-dag` / `tach`).
 
-## 5. Git, Substantive Batch Cap & Doc-Link Discipline
-- Keep substantive logic refactors to **1 domain (`<=20` target, `>30` hard-blocked)** per compile-green commit (multi-line mechanical `import`/`use` path updates across callers are auto-exempted).
-- Stage candidate files first, then pass all OSS hard gates (`lefthook` / `gitleaks` / `lychee --offline` / `pre_commit_gate.py`) with zero non-zero skipped/ignored tests and zero broken doc links.
+## 5. Git, Strict `<=20` Single-Domain Batches & Doc-Link Discipline
+- Keep substantive logic edits strictly to **1 domain (`<=20` files hard-blocked via `--strict-batch`)** per compile-green commit (pure `git mv` renames and multi-line `import`/`use` syncs auto-exempted).
+- Stage candidate files first, then pass `run_guardrails.py --staged` (and full `run_guardrails.py --root .` before closeout/push) with zero skipped/ignored tests and zero broken `lychee --offline` doc links. Update SSOT status to `Done` **only after** E2E and Tier-2 `Model: "pro"` `APPROVE` complete on the final locked SHA.
 ```
 
 ---

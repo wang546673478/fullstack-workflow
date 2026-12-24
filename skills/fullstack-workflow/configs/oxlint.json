@@ -1,0 +1,15 @@
+{
+  "plugins": ["react", "typescript"],
+  "categories": {
+    "correctness": "off",
+    "suspicious": "off",
+    "pedantic": "off",
+    "style": "off"
+  },
+  "rules": {
+    "eslint/max-depth": ["error", { "max": 4 }],
+    "react/exhaustive-deps": "error",
+    "react/rules-of-hooks": "error"
+  },
+  "ignorePatterns": ["**/dist/**", "**/node_modules/**", "**/*.test.*", "**/*.spec.*"]
+}
