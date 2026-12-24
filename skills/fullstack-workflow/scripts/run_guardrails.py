@@ -387,7 +387,13 @@ def _filter_staged_for_exts(staged: list[str] | None, exts: set[str], prefix: st
     return out
 
 
-def _build_ai_gate_cmd(root: Path, staged_only: bool, diff_range: str | None) -> list[str]:
+def _is_git_worktree(root: Path) -> bool:
+    return _run_proc(["git", "rev-parse", "--is-inside-work-tree"], cwd=root).stdout.strip() == "true"
+
+
+def _build_ai_gate_cmd(root: Path, staged_only: bool, diff_range: str | None, snapshot_only: bool = False) -> list[str]:
+    if snapshot_only:
+        return [sys.executable, str(GATE_SCRIPT), "--root", str(root), "--snapshot", "--skip-oss-subgates"]
     gcmd = [sys.executable, str(GATE_SCRIPT), "--root", str(root), "--strict-batch", "--skip-oss-subgates"]
     if diff_range:
         return [*gcmd, "--diff-range", diff_range]
@@ -407,18 +413,26 @@ def _collect_md_link_targets(root: Path) -> list[str]:
     return sorted(set(targets))
 
 
-def _run_common_gates(root: Path, staged_only: bool, diff_range: str | None) -> list[tuple[str, int, str]]:
+def _gitleaks_args(staged_only: bool, diff_range: str | None, snapshot_only: bool) -> list[str]:
+    if snapshot_only:
+        return ["detect", "--no-git", "--source", ".", "--no-banner", "--redact"]
+    if staged_only or not diff_range:
+        return ["protect", "--staged", "--no-banner", "--redact"]
+    return ["detect", "--source", ".", f"--log-opts={diff_range}", "--no-banner", "--redact"]
+
+
+def _run_common_gates(root: Path, staged_only: bool, diff_range: str | None, snapshot_only: bool = False) -> list[tuple[str, int, str]]:
     results: list[tuple[str, int, str]] = []
     if GATE_SCRIPT.is_file():
-        r = _run_proc(_build_ai_gate_cmd(root, staged_only, diff_range), cwd=root)
-        results.append(("AI Behavioral & Atomic-Batch Gate (<=20 hard cap)", r.returncode, r.stdout + r.stderr))
+        r = _run_proc(_build_ai_gate_cmd(root, staged_only, diff_range, snapshot_only), cwd=root)
+        label = "AI Behavioral & Snapshot Hygiene Gate (full-tree)" if snapshot_only else "AI Behavioral & Atomic-Batch Gate (<=20 hard cap)"
+        results.append((label, r.returncode, r.stdout + r.stderr))
 
     gitleaks = find_tool(root, ("gitleaks",))
     if not gitleaks:
         results.append(("Gitleaks Secret Scan", 1, "Missing `gitleaks` binary."))
     else:
-        gargs = ["protect", "--staged", "--no-banner", "--redact"] if (staged_only or not diff_range) else ["detect", "--source", ".", f"--log-opts={diff_range}", "--no-banner", "--redact"]
-        r = _run_proc([gitleaks, *gargs], cwd=root)
+        r = _run_proc([gitleaks, *_gitleaks_args(staged_only, diff_range, snapshot_only)], cwd=root)
         results.append(("Gitleaks Secret Scan", r.returncode, r.stdout + r.stderr))
 
     for label, tool_names, req_file, extra_args in (
@@ -524,6 +538,7 @@ def execute_guardrails(
     *,
     staged_only: bool = False,
     diff_range: str | None = None,
+    snapshot_only: bool = False,
     canary_only: bool = False,
     skip_clippy: bool = False,
     skip_rust_dag: bool = False,
@@ -540,9 +555,10 @@ def execute_guardrails(
         if canary_only or canaries:
             return {"overall": "BLOCKED" if canaries else "PASS", "steps": steps}
 
-    staged = _get_staged_files(root) if staged_only else None
+    use_snapshot = snapshot_only or (not staged_only and not diff_range and not _is_git_worktree(root))
+    staged = _get_staged_files(root) if (staged_only and not use_snapshot) else None
     steps = [
-        *_run_common_gates(root, staged_only, diff_range),
+        *_run_common_gates(root, staged_only, diff_range, use_snapshot),
         *_run_python_gates(root, targets["py_files"], staged),
         *_run_frontend_gates(root, targets["frontend_apps"], staged),
         *_run_rust_gates(root, targets["cargo_roots"], staged, skip_clippy, skip_rust_dag, topo_cfg),
@@ -556,6 +572,7 @@ def main() -> int:
     parser.add_argument("--root", default=".", help="Repository root")
     parser.add_argument("--staged", action="store_true", help="Fast pre-commit mode (scope linters to staged files; skip heavy Rust DAG)")
     parser.add_argument("--diff-range", help="Git commit range for Tier-2 Pro Grader post-commit audits (e.g. `HEAD~1..HEAD`)")
+    parser.add_argument("--snapshot", action="store_true", help="Full-tree snapshot audit (auto-enabled in gitless archive/container trees)")
     parser.add_argument("--canary", action="store_true", help="Run live canary poison self-verification on active OSS tools only")
     parser.add_argument("--skip-clippy", action="store_true", help="Skip cargo clippy during rapid inner-loop checks")
     parser.add_argument("--skip-rust-dag", action="store_true", help="Skip cargo-modules 3-tier DAG check")
@@ -566,6 +583,7 @@ def main() -> int:
         Path(args.root),
         staged_only=args.staged,
         diff_range=args.diff_range,
+        snapshot_only=args.snapshot,
         canary_only=args.canary,
         skip_clippy=args.skip_clippy,
         skip_rust_dag=(args.skip_rust_dag or args.staged),

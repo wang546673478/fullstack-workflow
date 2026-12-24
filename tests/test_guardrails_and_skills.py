@@ -340,6 +340,20 @@ class FullstackWorkflowRatchetTests(unittest.TestCase):
             self.assertIn("Layer inversion (`Core -> Peer`)", errs)
             self.assertIn("Upward dependency into Shell", errs)
 
+    def test_08_gitless_snapshot_mode_audits_offline_containers(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="fw_ratchet_snap_") as td:
+            d = Path(td)
+            (d / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n", encoding="utf-8")
+            rep_clean = rg_mod.execute_guardrails(d)
+            self.assertEqual(rep_clean["overall"], "PASS", rep_clean)
+
+            ts_ign = "// @" + "ts-ignore"
+            (d / "bad.ts").write_text(f"{ts_ign}\nexport const v: any = 1;\n", encoding="utf-8")
+            rep_poison = pcg_mod.evaluate_gate(d, cmd=None, timeout_sec=15, skip_oss_subgates=True)
+            self.assertEqual(rep_poison["mode"], "snapshot")
+            self.assertEqual(rep_poison["overall"], "BLOCKED")
+            self.assertTrue(any("Inline linter suppression" in b for b in rep_poison["blockers"]), rep_poison["blockers"])
+
 
 if __name__ == "__main__":
     shutil.rmtree(REPO_ROOT / ".complexipy_cache", ignore_errors=True)

@@ -69,6 +69,12 @@ TS_DESIGN_SYSTEM_BARREL_SUFFIXES = (
 FILE_WARN_LINES = 800
 FILE_HARD_CAP_LINES = 1200
 TEST_FILE_HARD_CAP_LINES = 1500
+SNAPSHOT_PRUNE_DIRS = {
+    ".git", ".hg", ".svn", "node_modules", ".next", ".nuxt", "dist", "build",
+    "out", "target", ".venv", "venv", "env", "__pycache__", ".pytest_cache",
+    ".mypy_cache", ".ruff_cache", ".complexipy_cache", ".jscpd", ".turbo",
+    ".cache", "coverage", "vendor", "third_party",
+}
 
 
 def run_git(root: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
@@ -427,14 +433,17 @@ def _audit_diff_suppressions_and_blast(
     return substantive, mechanical
 
 
-def _run_secret_subgate(root: Path, changed_paths: list[str], is_staged_mode: bool, diff_range: str | None, blockers: list[str]) -> None:
+def _run_secret_subgate(
+    root: Path, changed_paths: list[str], is_staged_mode: bool, diff_range: str | None, blockers: list[str], *, snapshot_mode: bool = False
+) -> None:
     gitleaks_bin = _find_tool(root, ("gitleaks",))
     if gitleaks_bin:
-        args = (
-            ["protect", "--staged", "--no-banner", "--redact"]
-            if is_staged_mode
-            else ["detect", "--source", ".", f"--log-opts={diff_range or 'HEAD~1..HEAD'}", "--no-banner", "--redact"]
-        )
+        if snapshot_mode:
+            args = ["detect", "--no-git", "--source", ".", "--no-banner", "--redact"]
+        elif is_staged_mode:
+            args = ["protect", "--staged", "--no-banner", "--redact"]
+        else:
+            args = ["detect", "--source", ".", f"--log-opts={diff_range or 'HEAD~1..HEAD'}", "--no-banner", "--redact"]
         res = subprocess.run([gitleaks_bin, *args], cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if res.returncode != 0:
             tail = "\n".join((res.stdout + "\n" + res.stderr).strip().splitlines()[-10:])
@@ -717,6 +726,82 @@ def _audit_diff_files(
     return test_lines_by_file, file_texts
 
 
+def _scan_file_inline_suppressions(rel: str, raw: str, test_lines: set[int], blockers: list[str]) -> None:
+    for ln_no, body in enumerate(raw.splitlines(), 1):
+        if ln_no not in test_lines and INLINE_SUPPRESSION_DIFF_RE.search(body):
+            blockers.append(
+                f"Inline linter suppression in `{rel}:{ln_no}` (`{body.strip()[:90]}`) — "
+                "fix the underlying nesting/complexity/dead-code issue instead of silencing the linter."
+            )
+
+
+def _audit_snapshot_tree(root: Path, ratchet: dict[str, int], blockers: list[str], warnings: list[str]) -> list[str]:
+    rel_files: list[str] = []
+    for cur, dnames, fnames in os.walk(root, topdown=True, followlinks=False):
+        dnames[:] = sorted(d for d in dnames if d not in SNAPSHOT_PRUNE_DIRS)
+        for fn in sorted(fnames):
+            fp = Path(cur) / fn
+            rel = fp.relative_to(root).as_posix()
+            rel_files.append(rel)
+            raw = fp.read_text(encoding="utf-8", errors="ignore")
+            tlines = _audit_target_file(root, rel, raw, fp, ratchet, blockers, warnings)
+            if fp.suffix.lower() in CODE_EXTS and not _is_test_path(rel):
+                _scan_file_inline_suppressions(rel, raw, tlines, blockers)
+    return rel_files
+
+
+def _evaluate_snapshot_gate(
+    root: Path,
+    cmd: str | None,
+    timeout_sec: int,
+    ratchet: dict[str, int],
+    skip_oss_subgates: bool,
+    check_rust_dag_flag: bool,
+    rust_dag_depth: int,
+    in_git: bool,
+) -> dict[str, Any]:
+    head_sha = (run_git(root, ["rev-parse", "--short", "HEAD"]).stdout.strip() or "(snapshot)") if in_git else "(gitless-snapshot)"
+    blockers: list[str] = []
+    warnings: list[str] = []
+    rel_files = _audit_snapshot_tree(root, ratchet, blockers, warnings)
+    if not skip_oss_subgates and rel_files:
+        _run_secret_subgate(root, rel_files, False, None, blockers, snapshot_mode=True)
+        _run_lychee_subgate(root, rel_files, blockers)
+    if check_rust_dag_flag:
+        blockers.extend(check_rust_module_dag(root, domain_depth=rust_dag_depth))
+    test_result = run_test_command(root, cmd, timeout_sec) if cmd else None
+    if test_result and test_result["exit_code"] != 0:
+        blockers.append(f"Verification command failed (`exit={test_result['exit_code']}`).")
+    elif test_result and test_result["has_skipped_tests"]:
+        blockers.append("Verification exited 0 but contains SKIPPED/IGNORED tests — fake-green skips are blocked.")
+    code_count = sum(1 for p in rel_files if Path(p).suffix.lower() in CODE_EXTS)
+    overall = "BLOCKED" if blockers else ("PASS_WITH_WARNINGS" if warnings else "PASS")
+    return {
+        "root": str(root), "head_sha": head_sha, "mode": "snapshot",
+        "overall": overall, "target_count": len(rel_files), "staged_count": 0,
+        "substantive_code_files": code_count, "mechanical_code_files": 0,
+        "unstaged_tracked_count": 0, "untracked_count": 0,
+        "blockers": blockers, "warnings": warnings, "test_result": test_result,
+    }
+
+
+def _load_ratchet(ratchet_path: Path | None) -> dict[str, int]:
+    if ratchet_path and ratchet_path.is_file():
+        return json.loads(ratchet_path.read_text(encoding="utf-8"))
+    return {}
+
+
+def _check_staged_preconditions(
+    is_staged_mode: bool, partially_staged: list[str], staged: list[str], cmd: str | None, check_rust_dag_flag: bool, blockers: list[str]
+) -> None:
+    if not is_staged_mode:
+        return
+    if partially_staged:
+        blockers.append("Partially staged file(s) have unstaged edits: " + ", ".join(f"`{p}`" for p in partially_staged))
+    if not (staged or cmd or check_rust_dag_flag):
+        blockers.append("Nothing staged (`staged=0`) — stage candidate files with `git add` before running `pre_commit_gate.py`, or pass `--diff-range HEAD~1..HEAD`.")
+
+
 def evaluate_gate(
     root: Path,
     cmd: str | None,
@@ -729,22 +814,21 @@ def evaluate_gate(
     skip_oss_subgates: bool = False,
     check_rust_dag_flag: bool = False,
     rust_dag_depth: int = 0,
+    snapshot_mode: bool = False,
 ) -> dict[str, Any]:
     root = root.resolve()
-    if run_git(root, ["rev-parse", "--is-inside-work-tree"]).stdout.strip() != "true":
+    ratchet = _load_ratchet(ratchet_path)
+    in_git = run_git(root, ["rev-parse", "--is-inside-work-tree"]).stdout.strip() == "true"
+    if snapshot_mode or (not in_git and diff_range is None):
+        return _evaluate_snapshot_gate(root, cmd, timeout_sec, ratchet, skip_oss_subgates, check_rust_dag_flag, rust_dag_depth, in_git)
+    if not in_git:
         raise SystemExit(f"ERROR: `{root}` is not inside a Git working tree.")
 
-    rev = run_git(root, ["rev-parse", "--short", "HEAD"])
-    head_sha = rev.stdout.strip() or "(initial-unborn-HEAD)"
+    head_sha = run_git(root, ["rev-parse", "--short", "HEAD"]).stdout.strip() or "(initial-unborn-HEAD)"
     staged, unstaged_tracked, untracked, partially_staged = _parse_porcelain_z(root)
-    ratchet = json.loads(ratchet_path.read_text(encoding="utf-8")) if (ratchet_path and ratchet_path.is_file()) else {}
     blockers, warnings = [], []
     is_staged_mode = diff_range is None
-
-    if is_staged_mode and partially_staged:
-        blockers.append("Partially staged file(s) have unstaged edits: " + ", ".join(f"`{p}`" for p in partially_staged))
-    if is_staged_mode and not (staged or cmd or check_rust_dag_flag):
-        blockers.append("Nothing staged (`staged=0`) — stage candidate files with `git add` before running `pre_commit_gate.py`, or pass `--diff-range HEAD~1..HEAD`.")
+    _check_staged_preconditions(is_staged_mode, partially_staged, staged, cmd, check_rust_dag_flag, blockers)
 
     diff_items, diff_args, base_rev, head_rev = _resolve_diff_targets(root, head_sha, staged, diff_range, blockers)
     test_lines_by_file, file_texts = _audit_diff_files(root, diff_items, is_staged_mode, head_rev, ratchet, blockers, warnings)
@@ -791,6 +875,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="AI-specific Git pre-commit, commit-range & frozen-tree hard guard.")
     parser.add_argument("--root", default=".", help="Git repository root")
     parser.add_argument("--diff-range", help="Optional Git revision range (e.g. `HEAD~1..HEAD`) for post-commit Tier-2 Pro Grader audits")
+    parser.add_argument("--snapshot", action="store_true", help="Full-tree snapshot audit (works in gitless Docker/archive directories)")
     parser.add_argument("--cmd", help="Optional verification/test command to run under SHA-256 Frozen-Tree check")
     parser.add_argument("--timeout", type=int, default=180)
     parser.add_argument("--ratchet", help="Optional legacy file line-cap ratchet JSON")
@@ -808,6 +893,7 @@ def main() -> int:
         max_batch=args.max_batch, hard_max_batch=args.hard_max_batch, strict_batch=args.strict_batch,
         diff_range=args.diff_range, skip_oss_subgates=args.skip_oss_subgates,
         check_rust_dag_flag=args.check_rust_dag, rust_dag_depth=args.rust_dag_depth,
+        snapshot_mode=args.snapshot,
     )
     if args.format == "json":
         print(json.dumps(rep, ensure_ascii=False, indent=2))
