@@ -250,6 +250,15 @@ class FullstackWorkflowRatchetTests(unittest.TestCase):
                 py_res = rg_mod._run_python_gates(d, ["tests/sneaky_e2e.py"], staged=None)
                 self.assertTrue(any(rc != 0 and "PLR1702" in out for _, rc, out in py_res), py_res)
 
+            # Control-Plane `configs/jscpd.json` scans code formats only (never false-positives on large static `.json` assets)
+            jscpd_bin = rg_mod.find_tool(REPO_ROOT, ("jscpd",))
+            if jscpd_bin:
+                asset_json = "{\n" + ",\n".join(f'  "field_{i}": "identical_catalog_value_{i}"' for i in range(40)) + "\n}\n"
+                (d / "asset_a.json").write_text(asset_json, encoding="utf-8")
+                (d / "asset_b.json").write_text(asset_json, encoding="utf-8")
+                rj = rg_mod._run_proc([*rg_mod._cmd_prefix(jscpd_bin), "--config", str(FW_CONFIGS_DIR / "jscpd.json"), "--silent", "."], cwd=d)
+                self.assertEqual(rj.returncode, 0, f"jscpd false-positived on static JSON data: {rj.stdout} {rj.stderr}")
+
     def test_06_dogfood_all_repo_python_with_control_plane(self) -> None:
         py_files = [
             p.relative_to(REPO_ROOT).as_posix()
